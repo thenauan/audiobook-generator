@@ -6,6 +6,11 @@ All notable changes to **Audiobook Generator** — the free ebook to audiobook c
 
 ---
 
+## [2.0.1] — 2026-12-10
+
+### Fixed
+- **Library:** when you scroll, the small title now appears in the center of the header, like on every other screen. The filter tabs shrink to icons to make room for it.
+
 ## [2.0.0] — 2026-12-10
 
 **Audiobook Generator is now BookStudio**: audiobooks, e-book translation and conversion, and synced text in one app, with the same look and feel as the Audiobook Player.

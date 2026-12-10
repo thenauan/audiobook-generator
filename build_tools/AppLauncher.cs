@@ -8,8 +8,8 @@ using System.Reflection;
 [assembly: AssemblyCompany("BookStudio")]
 [assembly: AssemblyProduct("BookStudio")]
 [assembly: AssemblyCopyright("Copyright © 2026")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyFileVersion("2.0.1.0")]
 
 namespace AudiobookLauncher
 {

@@ -152,9 +152,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -5, scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.55 }}
-                  className={cn("absolute top-[var(--app-header-top)] h-9 flex items-center justify-center pointer-events-auto cursor-default z-30 max-w-[42%] sm:max-w-[50%] md:max-w-[58%]",
-                    // Biblioteca: no centro o título encostaria na barra de filtros
-                    currentScreen === 'history' ? "left-8 rtl:left-auto rtl:right-8" : "left-1/2 -translate-x-1/2")}
+                  className={cn("absolute top-[var(--app-header-top)] h-9 flex items-center justify-center pointer-events-auto cursor-default z-30 left-1/2 -translate-x-1/2 max-w-[42%] sm:max-w-[50%] md:max-w-[58%]")}
                   title={currentScreenTitle}
                 >
                   <div className="relative flex items-center justify-center max-w-full">

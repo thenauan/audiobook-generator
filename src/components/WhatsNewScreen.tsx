@@ -21,6 +21,12 @@ const RELEASE_NOTES: Record<string, Notes> = {
   },
 };
 
+// 2.0.1: a correção e, para quem vem da 1.6, as novidades da 2.0
+RELEASE_NOTES['2.0.1'] = {
+  pt: ['Biblioteca: o título fica no centro do cabeçalho ao rolar', ...RELEASE_NOTES['2.0.0'].pt],
+  en: ['Library: the title stays centered in the header when you scroll', ...RELEASE_NOTES['2.0.0'].en],
+};
+
 const KEY = 'app_last_seen_version';
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bloqueado */ } };

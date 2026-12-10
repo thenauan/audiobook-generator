@@ -12,8 +12,8 @@ using System.Reflection;
 [assembly: AssemblyCompany("BookStudio")]
 [assembly: AssemblyProduct("BookStudio")]
 [assembly: AssemblyCopyright("Copyright © 2026")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyFileVersion("2.0.1.0")]
 
 namespace AudiobookInstaller
 {
@@ -264,7 +264,7 @@ namespace AudiobookInstaller
             if (!File.Exists(exe)) return;
             using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\BookStudio")) {
                 k.SetValue("DisplayName", "BookStudio");
-                k.SetValue("DisplayVersion", "2.0.0");
+                k.SetValue("DisplayVersion", "2.0.1");
                 k.SetValue("Publisher", "BookStudio");
                 k.SetValue("DisplayIcon", Path.Combine(dir, "public", "icon.ico"));
                 k.SetValue("InstallLocation", dir);

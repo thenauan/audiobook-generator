@@ -24,7 +24,7 @@ export function useLibraryTabs() {
 }
 
 export function LibraryFilterBar() {
-  const { libraryFilter, setLibraryFilter } = useApp();
+  const { libraryFilter, setLibraryFilter, isTitleScrolledPast } = useApp();
   const abas = useLibraryTabs();
   if (abas.length < 2) return null;
   const atual = abas.some(a => a[0] === libraryFilter) ? libraryFilter : abas[0][0];
@@ -37,9 +37,11 @@ export function LibraryFilterBar() {
             key={id}
             type="button"
             data-no-press
+            title={rotulo}
+            aria-label={rotulo}
             onClick={() => setLibraryFilter(id)}
             aria-pressed={ativo}
-            className={`relative h-full px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors duration-200 [&_svg]:text-inherit ${ativo ? 'text-winblue' : 'text-[var(--text-main)] hover:bg-[var(--hover-fill)]'}`}
+            className={`relative h-full px-3 rounded-full text-xs font-semibold flex items-center cursor-pointer transition-colors duration-200 [&_svg]:text-inherit ${ativo ? 'text-winblue' : 'text-[var(--text-main)] hover:bg-[var(--hover-fill)]'}`}
           >
             {ativo && (
               <motion.span
@@ -50,7 +52,11 @@ export function LibraryFilterBar() {
                 transition={{ layout: { type: 'spring', stiffness: 420, damping: 28 }, scale: { duration: 0.42, times: [0, 0.4, 1], ease: [0.2, 0, 0, 1] } }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1.5">{icone}<span>{rotulo}</span></span>
+            <span className="relative z-10 flex items-center">
+              {icone}
+              {/* Com o título no centro do cabeçalho, a barra encolhe (só ícones) para não encostar nele */}
+              <span className={`overflow-hidden whitespace-nowrap transition-all duration-200 ms-1.5 max-w-32 ${!isTitleScrolledPast ? '' : ativo ? 'max-[1120px]:max-w-0 max-[1120px]:ms-0 max-[1120px]:opacity-0' : 'max-[1380px]:max-w-0 max-[1380px]:ms-0 max-[1380px]:opacity-0'}`}>{rotulo}</span>
+            </span>
           </button>
         );
       })}
