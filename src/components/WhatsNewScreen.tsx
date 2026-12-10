@@ -4,13 +4,17 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
-import { AppGlyph } from './AppGlyph';
+import { AppTitle } from './AppGlyph';
 import { AmbientOrbs } from './AmbientOrbs';
 import { APP_VERSION } from '../app/screens';
 
 type Notes = { pt: string[]; en: string[] };
 
 const RELEASE_NOTES: Record<string, Notes> = {
+  '2.0.0': {
+    pt: ['O Audiobook Generator agora é o BookStudio', 'Estúdio: solte e-books ou audiobooks e escolha na primeira tag o que fazer', 'Tradução de e-books com IA ou Google grátis, com custo estimado', 'Texto sincronizado e e-book a partir de audiobooks que você já tem', 'Biblioteca por obra, e-books e textos, com a página de cada livro', 'Explorar: livros e audiobooks gratuitos e à venda'],
+    en: ['Audiobook Generator is now BookStudio', 'Studio: drop e-books or audiobooks and choose in the first tag what to do', 'E-book translation with AI or free Google, with cost estimates', 'Synced text and e-books from audiobooks you already have', 'Library by book, e-books and texts, with a page for each book', 'Explore: free and paid books and audiobooks'],
+  },
   '1.6.3': {
     pt: ['Tela de novidades depois de cada atualização', 'Telas iniciais e área de arrastar na cor de destaque escolhida', 'Botões dos Ajustes com destaque e sombra', 'Mesmo visual do Audiobook Player'],
     en: ['A what\'s new screen after every update', 'Start screens and the drop area in your chosen accent color', 'Settings buttons with highlight and shadow', 'Same look as the Audiobook Player'],
@@ -54,10 +58,7 @@ export function WhatsNewScreen() {
             transition={{ type: 'spring', stiffness: 300, damping: 26 }}
             className="relative w-full max-w-xl mx-auto min-h-full flex flex-col items-center justify-center text-center px-6 py-12"
           >
-            <div className="flex items-baseline tracking-tight mb-2 gap-[2px] text-[42px] leading-none">
-              <AppGlyph size="0.72em" className="shrink-0" />
-              <span className="font-normal" translate="no">Generator</span>
-            </div>
+            <AppTitle size={42} className="mb-2" />
             <h2 className="text-xl sm:text-2xl font-semibold tracking-tight mt-1">{title}</h2>
             {/* Vidro claro, sem sombra: deixa ver o fundo em movimento */}
             <ul
@@ -76,10 +77,10 @@ export function WhatsNewScreen() {
               data-press="true"
               data-hover-grow
               onClick={close}
-              className="mt-8 h-12 px-6 rounded-full bg-winblue/20 backdrop-blur-3xl text-winblue shadow-lg font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer"
+              className="mt-8 h-12 px-6 rounded-full bg-winblue/30 hover:bg-winblue/40 backdrop-blur-3xl text-[var(--text-main)] shadow-lg font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer"
             >
               <span>{lang === 'pt' ? 'Ir para o app' : 'Go to the app'}</span>
-              <ArrowRight size={18} className="shrink-0 text-[color-mix(in_oklch,var(--winblue)_65%,white)] rtl:rotate-180" />
+              <ArrowRight size={18} className="shrink-0 text-[var(--text-main)] rtl:rotate-180" />
             </motion.button>
           </motion.div>
         </motion.div>

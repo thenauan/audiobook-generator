@@ -25,7 +25,7 @@ export function DevCrashScreen() {
         </p>
 
         <p className="text-sm text-neutral-400 leading-relaxed mb-6">
-          Recursos como o <strong className="text-white font-bold">Conversor de Áudio</strong>, a <strong className="text-white font-bold">Fila de Processamento</strong> e a <strong className="text-white font-bold">Geração de Texto por IA</strong> estão temporariamente suspensos.
+          Recursos como o <strong className="text-white font-bold">Estúdio de Áudio</strong>, a <strong className="text-white font-bold">Fila de Processamento</strong> e a <strong className="text-white font-bold">Geração de Texto por IA</strong> estão temporariamente suspensos.
         </p>
 
         <div className="text-xs text-red-300 bg-red-500/10 p-4 rounded-3xl text-left font-mono break-all leading-relaxed mb-4">

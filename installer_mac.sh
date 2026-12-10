@@ -3,7 +3,7 @@ cd "$(dirname "$0")"
 DIR="$(pwd)"
 
 echo "==================================================="
-echo "  Audiobook Generator with AI - Installer (Mac OS) "
+echo "  BookStudio - Installer (Mac OS) "
 echo "  Note: An active internet connection is required. "
 echo "  Approximate download size: ~300MB                "
 echo "==================================================="
@@ -28,14 +28,16 @@ if ! command -v ffmpeg &> /dev/null; then
 fi
 
 echo "Installing Node.js dependencies..."
-npm install
-npm run build
+if ! node scripts/instalar.mjs || ! npm run build; then
+    echo "[ERROR] Could not install the app libraries. Check your internet connection and run this installer again."
+    exit 1
+fi
 
 echo "Installing Python dependencies..."
 python3 -m pip install ebooklib beautifulsoup4 lxml pypdf pdfplumber mobi deep-translator langdetect mutagen edge-tts tqdm colorama faster-whisper
 
 echo "Creating executable app (.app) on Desktop..."
-APP_DIR="$HOME/Desktop/Audiobook Generator with AI.app"
+APP_DIR="$HOME/Desktop/BookStudio.app"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
@@ -55,17 +57,17 @@ cat << 'PLIST' > "$APP_DIR/Contents/Info.plist"
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Audiobook Generator with AI</string>
-  <key>CFBundleDisplayName</key><string>Audiobook Generator with AI</string>
+  <key>CFBundleName</key><string>BookStudio</string>
+  <key>CFBundleDisplayName</key><string>BookStudio</string>
   <key>CFBundleIdentifier</key><string>com.thenauan.audiobookgenerator</string>
   <key>CFBundleExecutable</key><string>launcher</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.6.3</string>
+  <key>CFBundleShortVersionString</key><string>2.0.0</string>
 </dict>
 </plist>
 PLIST
 touch "$APP_DIR"
 
-echo "Installation complete! An executable 'Audiobook Generator with AI.app' was created on your Desktop."
+echo "Installation complete! An executable 'BookStudio.app' was created on your Desktop."
 

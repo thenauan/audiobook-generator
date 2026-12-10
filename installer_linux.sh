@@ -3,7 +3,7 @@ cd "$(dirname "$0")"
 DIR="$(pwd)"
 
 echo "==================================================="
-echo "  Audiobook Generator with AI - Installer (Linux)  "
+echo "  BookStudio - Installer (Linux)  "
 echo "  Note: An active internet connection is required. "
 echo "  Approximate download size: ~300MB                "
 echo "==================================================="
@@ -23,17 +23,19 @@ if ! command -v ffmpeg &> /dev/null; then
 fi
 
 echo "Installing Node.js dependencies..."
-npm install
-npm run build
+if ! node scripts/instalar.mjs || ! npm run build; then
+    echo "[ERROR] Could not install the app libraries. Check your internet connection and run this installer again."
+    exit 1
+fi
 
 echo "Installing Python dependencies..."
 python3 -m pip install ebooklib beautifulsoup4 lxml pypdf pdfplumber mobi deep-translator langdetect mutagen edge-tts tqdm colorama faster-whisper
 
 echo "Creating system shortcut..."
 mkdir -p ~/.local/share/applications
-cat << EOF > ~/.local/share/applications/audiobook-generator-ai.desktop
+cat << EOF > ~/.local/share/applications/bookstudio.desktop
 [Desktop Entry]
-Name=Audiobook Generator with AI
+Name=BookStudio
 Exec=bash -c "cd '$DIR' && npx electron electron-main.cjs"
 Icon=$DIR/public/icon.png
 Terminal=false
@@ -41,16 +43,16 @@ Type=Application
 Categories=Utility;
 EOF
 
-chmod +x ~/.local/share/applications/audiobook-generator-ai.desktop
+chmod +x ~/.local/share/applications/bookstudio.desktop
 
 # Try to copy the shortcut to the desktop if it exists
 if [ -d "$HOME/Desktop" ]; then
-    cp ~/.local/share/applications/audiobook-generator-ai.desktop "$HOME/Desktop/"
-    chmod +x "$HOME/Desktop/audiobook-generator-ai.desktop"
+    cp ~/.local/share/applications/bookstudio.desktop "$HOME/Desktop/"
+    chmod +x "$HOME/Desktop/bookstudio.desktop"
 elif [ -d "$HOME/Área de Trabalho" ]; then
-    cp ~/.local/share/applications/audiobook-generator-ai.desktop "$HOME/Área de Trabalho/"
-    chmod +x "$HOME/Área de Trabalho/audiobook-generator-ai.desktop"
+    cp ~/.local/share/applications/bookstudio.desktop "$HOME/Área de Trabalho/"
+    chmod +x "$HOME/Área de Trabalho/bookstudio.desktop"
 fi
 
-echo "Installation complete! The 'Audiobook Generator with AI' application should now be in your system menu or desktop."
+echo "Installation complete! The 'BookStudio' application should now be in your system menu or desktop."
 

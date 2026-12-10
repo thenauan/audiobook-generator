@@ -73,7 +73,7 @@ export function installTapBounce(): () => void {
     if (el === hovered) return;
     if (hovered && current !== hovered) unhover(hovered);
     hovered = null;
-    if (!el || el.closest(EXCLUDE) || (el as HTMLButtonElement).disabled || current === el) return;
+    if (!el || el.closest(EXCLUDE) || (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true' || current === el) return;
     const r = el.getBoundingClientRect();
     const escala = hoverScale(el, r);
     if (escala === 1) return;

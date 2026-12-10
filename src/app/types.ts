@@ -18,6 +18,12 @@ export type ScreenId =
   | 'settings-interface' 
   | 'settings-conversion' 
   | 'settings-storage' 
+  | 'settings-ai'
+  | 'explore'
+  | 'work'
+  | 'explore-item'
+  | 'explore-section'
+  | 'synopsis'
   | 'settings-data' 
   | 'settings-about';
 
@@ -27,6 +33,9 @@ export interface ChapterItem {
   id: string;
   title: string;
   duration?: number | string;
+  /** Audiobook: início e fim do capítulo no arquivo, em segundos (excluir um capítulo junta o áudio ao anterior) */
+  start?: number;
+  end?: number;
   snippet?: string;
   content?: string;
 }
@@ -97,6 +106,42 @@ export interface AppFile {
   description?: string;
   chapters?: ChapterItem[];
   pronunciationMap?: { original: string; replacement: string }[];
+  /** BookStudio: tipo do arquivo (e-book ou áudio) e o que fazer com ele (a primeira tag do card) */
+  kind?: 'ebook' | 'audio';
+  action?: import('../studio/studio').StudioAction;
+  /** Caminho do arquivo no disco (os motores leem direto, sem copiar) */
+  diskPath?: string;
+  /** Opções das ações do BookStudio (cada ação usa as suas) */
+  studio?: StudioOptions;
+  /** Trabalho parado no meio: "Converter" continua de onde parou (traduções ficam guardadas) */
+  paused?: boolean;
+}
+
+export interface StudioOptions {
+  targetLang?: string;
+  engine?: 'google' | 'llm';
+  provider?: string;
+  model?: string;
+  ebookFormat?: string;
+  audioFormat?: string;
+  audioQuality?: string;
+  syncMode?: 'ambos' | 'audio' | 'texto';
+  /** E-book da mesma obra usado no texto sincronizado (id de outro card) */
+  pairedId?: string;
+  /** Ou o arquivo carregado direto pela tag (e-book da obra): caminho e nome */
+  pairedPath?: string;
+  pairedName?: string;
+  /** Duração do áudio (s) e capítulos lidos do arquivo */
+  durationSec?: number;
+  chapterCount?: number;
+  /** Estimativa da tradução: custo (US$, null se o preço do modelo for desconhecido) e minutos */
+  estimate?: { costUsd: number | null; minutes: number; chars: number } | null;
+  /** Metadados extras de e-book (Editar metadados) */
+  series?: string;
+  seriesIndex?: string;
+  publisher?: string;
+  isbn?: string;
+  jobId?: string;
 }
 
 export interface HistoryItem {
@@ -126,6 +171,17 @@ export interface HistoryItem {
   files?: string[];
   transcriptFileName?: string;
   pronunciationMap?: { original: string; replacement: string }[];
+  /** O que é este item na Biblioteca: audiobook (padrão), e-book ou texto sincronizado */
+  kind?: 'audiobook' | 'ebook' | 'sync';
+  /** Formato do e-book (epub, pdf...) ou do áudio */
+  ebookFormat?: string;
+  /** A transcrição pela IA pode ter erros (texto ou e-book gerado do áudio) */
+  fromTranscription?: boolean;
+  /** Quando foi convertido (ms), para ordenar pela data e hora exatas da conversão */
+  createdAt?: number;
+  /** Biblioteca por obra: chave da obra e quantas versões ela tem */
+  workKey?: string;
+  workCount?: number;
 }
 
 export interface GeneratedTextItem {
@@ -143,7 +199,7 @@ export interface GeneratedTextItem {
   files?: string[];
 }
 
-export type SortOption = 'name-asc' | 'name-desc' | 'year-desc' | 'year-asc' | 'duration-desc' | 'duration-asc';
+export type SortOption = 'name-asc' | 'name-desc' | 'year-desc' | 'year-asc' | 'duration-desc' | 'duration-asc' | 'added-desc' | 'added-asc' | 'size-desc' | 'size-asc';
 export type StatusFilter = 'all' | 'success' | 'error';
 
 export interface SettingSelectorOption {

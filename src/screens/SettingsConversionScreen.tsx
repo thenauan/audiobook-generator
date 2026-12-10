@@ -1,6 +1,6 @@
 // ===== Tela: settings-conversion =====
 import { motion } from 'motion/react';
-import { FileText, Headphones, ChevronDown, Volume2, FolderTree, Mic, HelpCircle, FileAudio2, FolderOpen, CopyCheck, Rows3, AlignLeft, WholeWord } from 'lucide-react';
+import { FileText, Headphones, ChevronDown, Volume2, FolderTree, Mic, HelpCircle, FileAudio2, FolderOpen, CopyCheck, Rows3, AlignLeft, WholeWord, MessageCircleQuestion } from 'lucide-react';
 import { AUDIO_FORMATS, AUDIO_QUALITIES, audioFormatInfo, audioQualityLabel, formatKeepsTextInside, type AudioQuality } from '../app/audioFormats';
 import { audioFormatIcon, audioQualityIcon } from '../app/audioFormatIcons';
 import type { SyncTextDestination, SyncTextGranularity } from '../app/types';
@@ -64,6 +64,7 @@ export function SettingsConversionScreen() {
                 subtitle: 'M4B, MP3, Opus, FLAC, WAV ou um arquivo por capítulo',
                 currentValue: fileTypeOption,
                 options: [
+                  { value: 'ask', label: 'Perguntar sempre', description: 'Escolha em cada arquivo, na tag do card', icon: <MessageCircleQuestion size={14} className="shrink-0" /> },
                   ...AUDIO_FORMATS.map(f => ({ value: f.value, label: f.label, description: f.description, icon: audioFormatIcon(f.value) })),
                 ],
                 onSelect: (val) => setFileTypeOption(val)
@@ -71,7 +72,7 @@ export function SettingsConversionScreen() {
             }}
             className="h-8 pl-3.5 pr-2.5 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center gap-1.5 text-xs font-semibold transition-all shrink-0 cursor-pointer"
           >
-            <span>{audioFormatInfo(fileTypeOption === 'ask' ? 'm4b' : fileTypeOption).label}</span>
+            <span>{fileTypeOption === 'ask' ? 'Perguntar sempre' : audioFormatInfo(fileTypeOption).label}</span>
             <ChevronDown size={14} className="-mr-0.5 text-[var(--text-muted)]" />
           </motion.button>
         </div>
@@ -99,7 +100,7 @@ export function SettingsConversionScreen() {
                 title: 'Voz neural padrão',
                 subtitle: 'Voz usada nos livros novos e idioma das traduções',
                 currentValue: defaultVoice,
-                options: voicePickerOptions(interfaceLang, defaultVoice, setDefaultVoice),
+                options: [{ value: 'ask', label: 'Perguntar sempre', description: 'Escolha em cada arquivo, na tag do card', icon: <MessageCircleQuestion size={14} className="shrink-0" /> }, ...voicePickerOptions(interfaceLang, defaultVoice, setDefaultVoice)],
                 onSelect: (val) => setDefaultVoice(val)
               });
             }}
@@ -183,7 +184,7 @@ export function SettingsConversionScreen() {
               <span className="font-semibold text-base text-[var(--text-main)]">Onde salvar o texto sincronizado</span>
               <span className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
                 {formatKeepsTextInside(fileTypeOption)
-                  ? 'Dentro do arquivo do audiobook, na pasta da biblioteca (aparece em Convertidos) ou nos dois'
+                  ? 'Dentro do arquivo do audiobook, na pasta da biblioteca (aparece na Biblioteca) ou nos dois'
                   : `${audioFormatInfo(fileTypeOption).short} não guarda texto no áudio: ele será salvo só na pasta da biblioteca`}
               </span>
             </div>
@@ -199,11 +200,11 @@ export function SettingsConversionScreen() {
                 captions: true,
                 triggerEl: e.currentTarget,
                 title: 'Onde salvar o texto',
-                subtitle: 'Vale para a conversão e para "Gerar texto" em Convertidos. WAV e "Um .mp3 por capítulo" salvam só na biblioteca',
+                subtitle: 'Vale para a conversão e para "Gerar texto" na Biblioteca. WAV e "Um .mp3 por capítulo" salvam só na biblioteca',
                 currentValue: syncTextDestination,
                 options: [
                   { value: 'metadata', label: DESTINATION_LABELS.metadata, description: 'Grava o texto dentro do arquivo, sem arquivos extras (letras sincronizadas)', icon: <FileAudio2 size={14} className="shrink-0" /> },
-                  { value: 'library', label: DESTINATION_LABELS.library, description: 'Salva .lrc, .srt e .sync.json ao lado do áudio e em Convertidos', icon: <FolderOpen size={14} className="shrink-0" /> },
+                  { value: 'library', label: DESTINATION_LABELS.library, description: 'Salva .lrc, .srt e .sync.json ao lado do áudio e na Biblioteca', icon: <FolderOpen size={14} className="shrink-0" /> },
                   { value: 'both', label: DESTINATION_LABELS.both, description: 'Grava no audiobook e salva na biblioteca', icon: <CopyCheck size={14} className="shrink-0" /> },
                 ],
                 onSelect: (val) => {

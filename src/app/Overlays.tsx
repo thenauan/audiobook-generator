@@ -1,4 +1,5 @@
 // ===== Camadas globais: pop-ups, folhas, confirmações, aviso e entradas de arquivo =====
+import { ACCEPT_ATTR } from '../studio/studio';
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AUDIO_FORMATS } from './audioFormats';
@@ -7,7 +8,7 @@ import { ConfirmItemList } from '../components/ConfirmItemList';
 import { PopupBackHeader } from '../components/PopupBackHeader';
 import { AnchoredPopup } from '../components/AnchoredPopup';
 import { audioFormatIcon } from './audioFormatIcons';
-import { X, CheckCircle2, Clock, ChevronRight, ChevronLeft, Check, Sparkles, ArrowDownAZ, ArrowUpZA, CalendarClock, Timer, Copy, Play, Pause, Calendar, Headphones, FileText, Edit3, Info, FolderOpen, Trash2, Loader2, Eye } from 'lucide-react';
+import { HardDrive, Wand2, X, CheckCircle2, Clock, ChevronRight, ChevronLeft, Check, Sparkles, ArrowDownAZ, ArrowUpZA, CalendarClock, Timer, Copy, Play, Pause, Calendar, Headphones, FileText, Edit3, Info, FolderOpen, Trash2, Loader2, Eye } from 'lucide-react';
 import { LuBookAudio, LuFileAudio } from 'react-icons/lu';
 import { RiTranslateAi2 } from 'react-icons/ri';
 import { BsCheck2 } from 'react-icons/bs';
@@ -23,7 +24,7 @@ import { voiceLang } from '../data/voices';
 import { targetLanguageName } from '../data/languages';
 
 export function Overlays() {
-  const { files, showCancelModal, setShowCancelModal, cancelModalAnchor, setCancelModalAnchor, handleCancelProcessing, mainScrollRef, activeScreenKeyRef, navigateTo, t, toastMessage, showToast, playingSnippet, toggleSnippet, playingVoiceCode, toggleVoiceSample, setFiles, fileInputRef, defaultVoice, showTranslationModal, setShowTranslationModal, foreignLangFile, selectedVoice, setSelectedVoice, viewingTextModal, setViewingTextModal, coverFileInputRef, handleCoverUpload, activeSettingSelector, setActiveSettingSelector, selectorMode, setSelectorMode, selectorDirection, setSelectorDirection, selectorInputValue, setSelectorInputValue, sortBy, handleSelectSort, activeBookMenu, setActiveBookMenu, sortMenuAnchor, setSortMenuAnchor, handleStartEditBook, handleDeleteHistoryItem, handleFileUpload, proceedWithConversion, availableVoices, syncTextDestination, syncingBookIds, syncTextInputRef, handleGenerateBookText, handlePickBookTextFile, handleSyncTextFileChosen, activeTextMenu, setActiveTextMenu, handleStartEditText, handleDeleteGeneratedText, viewingTextAnchor, setViewingTextAnchor } = useApp();
+  const { files, showCancelModal, setShowCancelModal, cancelModalAnchor, setCancelModalAnchor, handleCancelProcessing, mainScrollRef, activeScreenKeyRef, navigateTo, t, toastMessage, showToast, playingSnippet, toggleSnippet, playingVoiceCode, toggleVoiceSample, setFiles, fileInputRef, defaultVoice, showTranslationModal, setShowTranslationModal, foreignLangFile, selectedVoice, setSelectedVoice, viewingTextModal, setViewingTextModal, coverFileInputRef, handleCoverUpload, activeSettingSelector, setActiveSettingSelector, selectorMode, setSelectorMode, selectorDirection, setSelectorDirection, selectorInputValue, setSelectorInputValue, sortBy, handleSelectSort, activeBookMenu, setActiveBookMenu, sortMenuAnchor, setSortMenuAnchor, handleStartEditBook, handleDeleteHistoryItem, handleFileUpload, proceedWithConversion, availableVoices, syncTextDestination, syncingBookIds, syncTextInputRef, handleGenerateBookText, handlePickBookTextFile, handleSyncTextFileChosen, activeTextMenu, setActiveTextMenu, handleStartEditText, handleDeleteGeneratedText, viewingTextAnchor, setViewingTextAnchor, addPathToStudio } = useApp();
   return (
     <>
       {/* POP-UP: SELETOR DE AJUSTES EMERGINDO DO BOTÃO (Seção 31 do DESIGN_SYSTEM.md) */}
@@ -314,8 +315,12 @@ export function Overlays() {
                 {[
                   { id: 'name-asc', label: t.sortNameAsc || 'Título (A-Z)', icon: <ArrowDownAZ size={15} /> },
                   { id: 'name-desc', label: t.sortNameDesc || 'Título (Z-A)', icon: <ArrowUpZA size={15} /> },
-                  { id: 'year-desc', label: t.sortYearDesc || 'Mais recentes (Ano)', icon: <Calendar size={15} /> },
-                  { id: 'year-asc', label: t.sortYearAsc || 'Mais antigos (Ano)', icon: <CalendarClock size={15} /> },
+                  { id: 'added-desc', label: 'Convertidos por último', icon: <CalendarClock size={15} /> },
+                  { id: 'added-asc', label: 'Convertidos primeiro', icon: <CalendarClock size={15} /> },
+                  { id: 'year-desc', label: 'Publicação: mais recentes', icon: <Calendar size={15} /> },
+                  { id: 'year-asc', label: 'Publicação: mais antigos', icon: <Calendar size={15} /> },
+                  { id: 'size-desc', label: 'Maior arquivo', icon: <HardDrive size={15} /> },
+                  { id: 'size-asc', label: 'Menor arquivo', icon: <HardDrive size={15} /> },
                   { id: 'duration-desc', label: t.sortDurationDesc || 'Maior duração', icon: <Clock size={15} /> },
                   { id: 'duration-asc', label: t.sortDurationAsc || 'Menor duração', icon: <Timer size={15} /> },
                 ].map(opt => {
@@ -387,7 +392,7 @@ export function Overlays() {
               {activeBookMenu.mode === 'confirm-delete' ? (
                 <ConfirmPanel
                   title={`Excluir "${activeBookMenu.item.title}"?`}
-                  description="O audiobook sai de Convertidos e o arquivo de áudio vai para a Lixeira do computador."
+                  description="O audiobook sai da Biblioteca e o arquivo de áudio vai para a Lixeira do computador."
                   confirmLabel="Excluir"
                   onConfirm={() => {
                     handleDeleteHistoryItem(activeBookMenu.item.id);
@@ -409,13 +414,13 @@ export function Overlays() {
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-[var(--text-muted)] font-medium">Gêneros</span>
                       <span className="text-xs font-semibold text-[var(--text-main)] text-right truncate max-w-[190px]">
-                        {[activeBookMenu.item.genre, activeBookMenu.item.subgenre].filter(Boolean).join(', ') || 'Romance psicológico, Realismo'}
+                        {[activeBookMenu.item.genre, activeBookMenu.item.subgenre].filter(Boolean).join(', ') || '—'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-[var(--text-muted)] font-medium">Narrado por</span>
                       <span className="text-xs font-semibold text-[var(--text-main)] text-right truncate max-w-[190px]">
-                        {activeBookMenu.item.narrator || 'Allex'}
+                        {activeBookMenu.item.narrator || '—'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -516,8 +521,8 @@ export function Overlays() {
                 </div>
               ) : (
                 <div className="flex flex-col space-y-0.5 p-2">
-                  {/* Ouvir trecho vem primeiro */}
-                  {activeBookMenu.item.path && (
+                  {/* Ouvir trecho vem primeiro (só audiobooks) */}
+                  {activeBookMenu.item.path && (!activeBookMenu.item.kind || activeBookMenu.item.kind === 'audiobook') && (
                     <MenuOptionItem
                       icon={playingSnippet?.path === activeBookMenu.item.path ? <Pause size={14} /> : <Play size={14} />}
                       onClick={() => {
@@ -529,9 +534,22 @@ export function Overlays() {
                       {playingSnippet?.path === activeBookMenu.item.path ? 'Parar Áudio' : 'Ouvir Trecho'}
                     </MenuOptionItem>
                   )}
+                  {/* BookStudio: o item vai para o Estúdio (traduzir, converter, gerar texto...) sem carregar de novo */}
+                  {activeBookMenu.item.path && activeBookMenu.item.kind !== 'sync' && (
+                    <MenuOptionItem icon={<Wand2 size={14} />} onClick={() => {
+                      const h = activeBookMenu.item;
+                      clearButtonCoverAnchorCache(activeBookMenu.anchorEl);
+                      setActiveBookMenu(null);
+                      addPathToStudio(h.path!, { title: h.title, author: h.author, cover: h.customCover || h.cover, coverColor: h.coverColor, genre: h.genre, subgenre: h.subgenre, year: h.year, narrator: h.narrator, description: h.description });
+                    }}>
+                      Usar no Estúdio
+                    </MenuOptionItem>
+                  )}
+                  {(!activeBookMenu.item.kind || activeBookMenu.item.kind === 'audiobook' || (activeBookMenu.item.kind === 'ebook' && activeBookMenu.item.path)) && (
                   <MenuOptionItem icon={<Edit3 size={14} />} onClick={() => handleStartEditBook(activeBookMenu.item)}>
                     Editar dados
                   </MenuOptionItem>
+                  )}
                   <MenuOptionItem icon={<Info size={14} />} onClick={() => setActiveBookMenu({ ...activeBookMenu, mode: 'details', direction: 1 })}>
                     Mais detalhes
                   </MenuOptionItem>
@@ -552,24 +570,13 @@ export function Overlays() {
                       Abrir na Pasta
                     </MenuOptionItem>
                   )}
-                  <MenuOptionItem
-                    icon={syncingBookIds.includes(activeBookMenu.item.id) ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
-                    onClick={() => {
-                      if (syncingBookIds.includes(activeBookMenu.item.id)) {
-                        showToast('O texto deste audiobook já está sendo gerado.');
-                        return;
-                      }
-                      setActiveBookMenu({ ...activeBookMenu, mode: 'generate-text', direction: 1 });
-                    }}
-                  >
-                    {syncingBookIds.includes(activeBookMenu.item.id) ? 'Gerando texto...' : 'Gerar texto'}
-                  </MenuOptionItem>
+                  {/* Gerar texto e as outras ações ficam em "Usar no Estúdio" */}
                   <MenuOptionItem
                     danger
                     icon={<Trash2 size={14} />}
                     onClick={() => setActiveBookMenu({ ...activeBookMenu, mode: 'confirm-delete', direction: 1 })}
                   >
-                    Excluir de Convertidos
+                    Excluir da Biblioteca
                   </MenuOptionItem>
                 </div>
               )}
@@ -601,7 +608,7 @@ export function Overlays() {
               {activeTextMenu.mode === 'confirm-delete' ? (
                 <ConfirmPanel
                   title={`Excluir "${activeTextMenu.item.title}"?`}
-                  description="O texto sai de Convertidos e os arquivos (.lrc, .srt, .sync.json) vão para a Lixeira do computador."
+                  description="O texto sai da Biblioteca e os arquivos (.lrc, .srt, .sync.json) vão para a Lixeira do computador."
                   confirmLabel="Excluir"
                   onConfirm={() => {
                     handleDeleteGeneratedText(activeTextMenu.item.id);
@@ -678,7 +685,7 @@ export function Overlays() {
                     icon={<Trash2 size={14} />}
                     onClick={() => setActiveTextMenu({ ...activeTextMenu, mode: 'confirm-delete', direction: 1 })}
                   >
-                    Excluir de Convertidos
+                    Excluir da Biblioteca
                   </MenuOptionItem>
                 </div>
               )}
@@ -760,7 +767,7 @@ export function Overlays() {
       />
 
 
-      <input type="file" ref={fileInputRef} onChange={handleFileUpload} multiple accept=".epub,.pdf,.mobi,.azw,.azw3,.prc,.txt" className="hidden" />
+      <input type="file" ref={fileInputRef} onChange={handleFileUpload} multiple accept={ACCEPT_ATTR} className="hidden" />
       <input type="file" ref={coverFileInputRef} onChange={handleCoverUpload} accept="image/*" className="hidden" />
       {/* Texto do livro para sincronizar com um audiobook do histórico ("áudio + texto") */}
       <input type="file" ref={syncTextInputRef} onChange={handleSyncTextFileChosen} accept=".epub,.pdf,.mobi,.txt" className="hidden" />

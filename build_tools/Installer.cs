@@ -7,13 +7,13 @@ using System.Net;
 using System.Reflection;
 
 // Define Assembly Information for the executable (Version 1.5)
-[assembly: AssemblyTitle("Audiobook Generator with AI Installer")]
-[assembly: AssemblyDescription("Installer for Audiobook Generator with AI")]
-[assembly: AssemblyCompany("Audiobook Generator")]
-[assembly: AssemblyProduct("Audiobook Generator with AI")]
+[assembly: AssemblyTitle("BookStudio Installer")]
+[assembly: AssemblyDescription("Installer for BookStudio")]
+[assembly: AssemblyCompany("BookStudio")]
+[assembly: AssemblyProduct("BookStudio")]
 [assembly: AssemblyCopyright("Copyright © 2026")]
-[assembly: AssemblyVersion("1.6.3.0")]
-[assembly: AssemblyFileVersion("1.6.3.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace AudiobookInstaller
 {
@@ -29,7 +29,7 @@ namespace AudiobookInstaller
         public InstallerForm()
         {
             // Main Window Configuration
-            this.Text = "Audiobook Generator with AI - Installer";
+            this.Text = "BookStudio - Installer";
             this.Size = new Size(450, 310);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -38,7 +38,7 @@ namespace AudiobookInstaller
 
             // Title Label
             Label lblTitle = new Label();
-            lblTitle.Text = "Audiobook Generator with AI Installer";
+            lblTitle.Text = "BookStudio Installer";
             lblTitle.Font = new Font("Segoe UI", 12, FontStyle.Bold);
             lblTitle.AutoSize = true;
             lblTitle.Location = new Point(20, 15);
@@ -108,18 +108,23 @@ namespace AudiobookInstaller
                 await CheckAndInstallDependencies();
 
                 lblStatus.Text = "Installing Node.js dependencies (This may take a while)...";
-                await RunCommand("npm", "install");
+                // Instala e confere cada biblioteca; se a instalação anterior ficou incompleta, refaz do zero
+                await RunCommand("node", "scripts\\instalar.mjs");
                 // Interface já compilada e otimizada: o app abre leve desde a primeira vez
                 await RunCommand("npm", "run build");
 
                 lblStatus.Text = "Installing Python dependencies (This may take a while)...";
-                await RunCommand("python", "-m pip install ebooklib beautifulsoup4 lxml pypdf pdfplumber mobi deep-translator langdetect mutagen edge-tts tqdm colorama faster-whisper");
+                await RunCommand("python", "-m pip install ebooklib beautifulsoup4 lxml pypdf pdfplumber mobi deep-translator langdetect mutagen edge-tts tqdm colorama pillow");
+                // Só para gerar texto a partir do áudio: sem ela o resto do app funciona (e ele a instala quando precisar)
+                try { await RunCommand("python", "-m pip install faster-whisper"); } catch { }
 
                 if (chkCreateShortcut.Checked)
                 {
                     lblStatus.Text = "Creating Desktop Shortcut...";
                     CreateShortcut();
                 }
+
+                try { RegisterUninstaller(); } catch { }
 
                 // Installation complete
                 progressBar.MarqueeAnimationSpeed = 0;
@@ -138,7 +143,7 @@ namespace AudiobookInstaller
             catch (Exception ex) {
                 // Handle any installation errors
                 progressBar.MarqueeAnimationSpeed = 0;
-                MessageBox.Show("Error during installation: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Error during installation: " + ex.Message + "\n\nDetails: " + LogPath, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 btnInstall.Enabled = true;
                 chkCreateShortcut.Enabled = true;
                 chkRunAfterInstall.Enabled = true;
@@ -151,14 +156,14 @@ namespace AudiobookInstaller
             bool nodeInstalled = await CheckCommand("node", "-v");
             if (!nodeInstalled) {
                 lblStatus.Text = "Downloading and installing Node.js silently...";
-                await DownloadAndInstall("https://nodejs.org/dist/v20.11.1/node-v20.11.1-x64.msi", "node_installer.msi", "/passive");
+                await DownloadAndInstall("https://nodejs.org/dist/v22.12.0/node-v22.12.0-x64.msi", "node_installer.msi", "/passive");
             }
 
             // Check if Python is installed
             bool pythonInstalled = await CheckCommand("python", "--version");
             if (!pythonInstalled) {
                 lblStatus.Text = "Downloading and installing Python silently...";
-                await DownloadAndInstall("https://www.python.org/ftp/python/3.11.8/python-3.11.8-amd64.exe", "python_installer.exe", "/quiet InstallAllUsers=1 PrependPath=1 Include_test=0");
+                await DownloadAndInstall("https://www.python.org/ftp/python/3.11.8/python-3.11.8-amd64.exe", "python_installer.exe", "/quiet InstallAllUsers=0 PrependPath=1 Include_test=0");
             }
             
             // Check if FFmpeg is installed (needed for M4B, Opus, FLAC and WAV output and chapter encoding)
@@ -215,6 +220,21 @@ namespace AudiobookInstaller
             var tcs = new System.Threading.Tasks.TaskCompletionSource<bool>();
             Process process = new Process();
             
+            // Everything the command prints goes to the log, and its last lines to the error message
+            var tail = new System.Collections.Generic.List<string>();
+            DataReceivedEventHandler onLine = (s, e) => {
+                if (e.Data == null) return;
+                lock (tail) {
+                    tail.Add(e.Data);
+                    if (tail.Count > 8) tail.RemoveAt(0);
+                    try { File.AppendAllText(LogPath, e.Data + Environment.NewLine); } catch { }
+                }
+            };
+            process.StartInfo.RedirectStandardOutput = true;
+            process.StartInfo.RedirectStandardError = true;
+            process.OutputDataReceived += onLine;
+            process.ErrorDataReceived += onLine;
+
             // Use cmd.exe to run npm, since npm is a batch script on Windows
             process.StartInfo.FileName = filename == "npm" ? "cmd.exe" : filename;
             process.StartInfo.Arguments = filename == "npm" ? "/c npm " + args : args;
@@ -222,15 +242,36 @@ namespace AudiobookInstaller
             process.StartInfo.WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory;
             process.StartInfo.CreateNoWindow = true;
             process.StartInfo.UseShellExecute = false;
-            process.EnableRaisingEvents = true;
-            
-            process.Exited += (s, e) => {
-                if (process.ExitCode == 0) tcs.SetResult(true);
-                else tcs.SetException(new Exception(string.Format("Command failed: {0} {1}", filename, args)));
-            };
             
             process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            System.Threading.Tasks.Task.Run(() => {
+                process.WaitForExit(); // also waits for the output to end
+                if (process.ExitCode == 0) tcs.SetResult(true);
+                else lock (tail) tcs.SetException(new Exception(string.Format("{0} {1}\n\n{2}", filename, args, string.Join("\n", tail))));
+            });
             return tcs.Task;
+        }
+
+        private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "BookStudio-install.log");
+
+        // Shows BookStudio in Windows "Installed apps", with Uninstaller.exe behind its Uninstall button
+        private void RegisterUninstaller()
+        {
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            string exe = Path.Combine(dir, "Uninstaller.exe");
+            if (!File.Exists(exe)) return;
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\BookStudio")) {
+                k.SetValue("DisplayName", "BookStudio");
+                k.SetValue("DisplayVersion", "2.0.0");
+                k.SetValue("Publisher", "BookStudio");
+                k.SetValue("DisplayIcon", Path.Combine(dir, "public", "icon.ico"));
+                k.SetValue("InstallLocation", dir);
+                k.SetValue("UninstallString", "\"" + exe + "\"");
+                k.SetValue("NoModify", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                k.SetValue("NoRepair", 1, Microsoft.Win32.RegistryValueKind.DWord);
+            }
         }
 
         private void CreateShortcut()
@@ -238,9 +279,9 @@ namespace AudiobookInstaller
             try {
                 // Determine paths
                 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-                string shortcutPath = Path.Combine(desktop, "Audiobook Generator with AI.lnk");
+                string shortcutPath = Path.Combine(desktop, "BookStudio.lnk");
                 string targetDir = AppDomain.CurrentDomain.BaseDirectory;
-                string targetPath = Path.Combine(targetDir, "Audiobook Generator with AI.exe");
+                string targetPath = Path.Combine(targetDir, "BookStudio.exe");
                 string iconPath = Path.Combine(targetDir, "public", "icon.ico");
                 string vbsPath = Path.Combine(Path.GetTempPath(), "CreateShortcut.vbs");
 
@@ -270,7 +311,7 @@ namespace AudiobookInstaller
         private void RunApp()
         {
             try {
-                string targetPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Audiobook Generator with AI.exe");
+                string targetPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "BookStudio.exe");
                 if (File.Exists(targetPath)) {
                     Process.Start(new ProcessStartInfo(targetPath) { WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory });
                 } else {

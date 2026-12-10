@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { garantir } from './instalar.mjs';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(raiz);
@@ -27,6 +28,12 @@ function rodar(rotulo, comando) {
     console.error(`Falhou: ${comando}`);
     process.exit(r.status || 1);
   }
+}
+
+// Bibliotecas faltando ou incompletas (o OneDrive ou o antivírus apagou arquivos): instala de novo antes de abrir
+if (!garantir()) {
+  console.error('Falhou: não foi possível instalar as bibliotecas do app (Cannot find module).');
+  process.exit(1);
 }
 
 const compilado = path.join(raiz, 'dist', 'index.html');

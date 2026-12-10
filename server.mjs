@@ -454,7 +454,21 @@ async function startServer() {
     const samplesDir2 = path.join(process.cwd(), "public", "samples");
     const outputPath = path.join(samplesDir2, tempName);
     if (!fs.existsSync(samplesDir2)) fs.mkdirSync(samplesDir2, { recursive: true });
-    execFile("ffmpeg", ["-y", "-t", "60", "-i", filePath, "-c", "copy", outputPath], (error) => {
+    const inicio = Math.max(0, Number(req.body.start) || 0);
+    const copiar = path.extname(filePath).toLowerCase() === ".mp3";
+    execFile("ffmpeg", [
+      "-y",
+      ...inicio ? ["-ss", inicio.toFixed(3)] : [],
+      "-t",
+      "60",
+      "-i",
+      filePath,
+      "-vn",
+      "-map",
+      "0:a:0",
+      ...copiar ? ["-c", "copy"] : ["-c:a", "libmp3lame", "-q:a", "5"],
+      outputPath
+    ], (error) => {
       if (error) fs.copyFileSync(filePath, outputPath);
       res.json({ url: "/samples/" + tempName });
     });
@@ -658,12 +672,13 @@ async function startServer() {
   let atualizacao = { stage: "idle", progress: 0 };
   app.get("/api/update/check", async (req, res) => {
     try {
-      const r = await fetch(RELEASES_API, { headers: { "User-Agent": "audiobook-generator", "Accept": "application/vnd.github+json" } });
+      const r = await fetch(RELEASES_API, { headers: { "User-Agent": "bookstudio", "Accept": "application/vnd.github+json" } });
       if (!r.ok) return res.json({ error: `GitHub respondeu ${r.status}`, current: versaoAtual() });
       const rel = await r.json();
       const latest = String(rel.tag_name || "").replace(/^v/, "");
-      const nomeZip = process.platform === "win32" ? "Audiobook-Generator-with-AI-Windows.zip" : "Audiobook-Generator-with-AI-Unix.zip";
-      const asset = (rel.assets || []).find((a) => a.name === nomeZip);
+      const nomesZip = process.platform === "win32" ? ["BookStudio-Windows.zip", "Audiobook-Generator-with-AI-Windows.zip"] : ["BookStudio-Unix.zip", "Audiobook-Generator-with-AI-Unix.zip"];
+      const nomeZip = nomesZip[0];
+      const asset = nomesZip.map((n) => (rel.assets || []).find((a) => a.name === n)).find(Boolean);
       res.json({
         current: versaoAtual(),
         latest,
@@ -689,15 +704,16 @@ async function startServer() {
     };
     try {
       atualizacao = { stage: "downloading", progress: 0 };
-      const r = await fetch(RELEASES_API, { headers: { "User-Agent": "audiobook-generator", "Accept": "application/vnd.github+json" } });
+      const r = await fetch(RELEASES_API, { headers: { "User-Agent": "bookstudio", "Accept": "application/vnd.github+json" } });
       const rel = await r.json();
       const versao = String(rel.tag_name || "").replace(/^v/, "");
-      const nomeZip = process.platform === "win32" ? "Audiobook-Generator-with-AI-Windows.zip" : "Audiobook-Generator-with-AI-Unix.zip";
-      const asset = (rel.assets || []).find((a) => a.name === nomeZip);
+      const nomesZip = process.platform === "win32" ? ["BookStudio-Windows.zip", "Audiobook-Generator-with-AI-Windows.zip"] : ["BookStudio-Unix.zip", "Audiobook-Generator-with-AI-Unix.zip"];
+      const nomeZip = nomesZip[0];
+      const asset = nomesZip.map((n) => (rel.assets || []).find((a) => a.name === n)).find(Boolean);
       if (!asset) return falhar(`A vers\xE3o ${versao} n\xE3o tem o arquivo ${nomeZip}.`);
       atualizacao.version = versao;
       const zipPath = path.join(os.tmpdir(), `audiobook-generator-${versao}.zip`);
-      const dl = await fetch(asset.browser_download_url, { headers: { "User-Agent": "audiobook-generator" } });
+      const dl = await fetch(asset.browser_download_url, { headers: { "User-Agent": "BookStudio (+https://github.com/thenauan/audiobook-generator)" } });
       if (!dl.ok || !dl.body) return falhar(`Falha no download (${dl.status}).`);
       const total = Number(dl.headers.get("content-length")) || asset.size || 0;
       const saida = fs.createWriteStream(zipPath);
@@ -737,11 +753,11 @@ async function startServer() {
       if (resultado.packageChanged) {
         atualizacao = { stage: "deps", progress: 0, version: versao };
         const npm = await new Promise((ok) => {
-          const p = spawn("npm", ["install", "--no-audit", "--no-fund"], { cwd: APP_ROOT, shell: true, windowsHide: true });
+          const p = spawn(process.execPath, [path.join("scripts", "instalar.mjs")], { cwd: APP_ROOT, env: { ...process.env, ELECTRON_MODE: "true" }, windowsHide: true });
           p.on("error", () => ok(1));
           p.on("close", (c) => ok(c ?? 1));
         });
-        if (npm !== 0) return falhar('A atualiza\xE7\xE3o foi extra\xEDda, mas "npm install" falhou. Rode o instalador de novo.');
+        if (npm !== 0) return falhar("A atualiza\xE7\xE3o foi extra\xEDda, mas as bibliotecas n\xE3o puderam ser instaladas. Rode o instalador de novo.");
       }
       atualizacao = { stage: "ready", progress: 1, version: versao };
     } catch (e) {
@@ -1225,6 +1241,238 @@ ${stderrTail.trim().split("\n").slice(-25).join("\n") || "(nenhuma mensagem)"}`
     } catch (err) {
       console.error("Error in /api/save-audiobook-metadata:", err);
       res.status(500).json({ success: false, error: err.message || "Erro interno." });
+    }
+  });
+  const studioJobs = /* @__PURE__ */ new Map();
+  const STUDIO_MOTORES = { ebook: "bookstudio.ebook_motor", audio: "bookstudio.conversao_audio_motor", sync: "bookstudio.sincronia_motor" };
+  const studioDir = path.join(process.cwd(), "uploads", "studio");
+  const nomeSeguro = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+  function iniciarStudioJob(motor, args, pedidoArquivo) {
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const job = { id, motor, events: [], status: "running", started: Date.now() };
+    studioJobs.set(id, job);
+    const proc = spawn(args[0], args.slice(1), { env: PY_ENV, windowsHide: true, cwd: process.cwd() });
+    job.proc = proc;
+    let buffer = "";
+    let stderr = "";
+    const linha = (l) => {
+      const t = l.trim();
+      if (!t) return;
+      if (t.startsWith("{")) {
+        try {
+          const ev = JSON.parse(t);
+          job.events.push(ev);
+          if (ev.type === "done") job.status = "done";
+          if (ev.type === "error") job.status = "error";
+          return;
+        } catch {
+        }
+      }
+      job.events.push({ type: "log", message: t.slice(0, 500) });
+    };
+    proc.stdout.setEncoding("utf8");
+    proc.stdout.on("data", (d) => {
+      buffer += d;
+      const ls = buffer.split("\n");
+      buffer = ls.pop() || "";
+      ls.forEach(linha);
+    });
+    proc.stderr.on("data", (d) => {
+      stderr = (stderr + d.toString()).slice(-4e3);
+    });
+    proc.on("error", (err) => {
+      job.status = "error";
+      job.events.push({ type: "error", error: `N\xE3o foi poss\xEDvel iniciar o Python: ${err.message}` });
+    });
+    proc.on("close", (code) => {
+      if (buffer) linha(buffer);
+      job.proc = void 0;
+      if (pedidoArquivo) {
+        try {
+          fs.unlinkSync(pedidoArquivo);
+        } catch {
+        }
+      }
+      if (job.status === "running") {
+        job.status = code === 0 ? "done" : "error";
+        if (code === 0) job.events.push({ type: "done" });
+        if (code !== 0) job.events.push({ type: "error", error: (stderr.trim().split("\n").pop() || `c\xF3digo ${code}`).slice(0, 300), details: stderr.slice(-2e3) });
+      }
+      for (const [k, j] of studioJobs) if (j.status !== "running" && Date.now() - j.started > 36e5) studioJobs.delete(k);
+    });
+    return job;
+  }
+  app.post("/api/studio/jobs", express.json({ limit: "20mb" }), (req, res) => {
+    const motor = String(req.body?.motor || "");
+    const modulo = STUDIO_MOTORES[motor];
+    if (!modulo) return res.status(400).json({ error: "Motor desconhecido." });
+    const pedido = req.body?.pedido || {};
+    fs.mkdirSync(studioDir, { recursive: true });
+    const arquivo = path.join(studioDir, `pedido_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.json`);
+    fs.writeFileSync(arquivo, JSON.stringify(pedido), "utf-8");
+    const job = iniciarStudioJob(motor, [PYTHON_CMD, "-u", "-m", modulo, arquivo], arquivo);
+    res.json({ id: job.id });
+  });
+  app.get("/api/studio/jobs/:id", (req, res) => {
+    const job = studioJobs.get(req.params.id);
+    if (!job) return res.status(404).json({ error: "Trabalho n\xE3o encontrado (o app foi reiniciado?).", lost: true });
+    const from = Math.max(0, Number(req.query.from) || 0);
+    res.json({ status: job.status, events: job.events.slice(from), next: job.events.length });
+  });
+  app.post("/api/studio/jobs/:id/stop", (req, res) => {
+    const job = studioJobs.get(req.params.id);
+    if (!job) return res.json({ ok: true });
+    job.status = "stopped";
+    const p = job.proc;
+    if (p && p.exitCode === null) {
+      if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/f", "/t"], { windowsHide: true });
+      else {
+        try {
+          p.kill("SIGTERM");
+        } catch {
+        }
+      }
+    }
+    res.json({ ok: true });
+  });
+  app.post("/api/studio/tool", express.json({ limit: "2mb" }), (req, res) => {
+    const acao = String(req.body?.acao || "");
+    if (!["audio_info", "provedores", "salvar_chave", "apagar_chave", "testar", "componentes"].includes(acao)) return res.status(400).json({ ok: false, error: "A\xE7\xE3o desconhecida." });
+    const child = spawn(PYTHON_CMD, ["-m", "bookstudio.ferramentas", acao, JSON.stringify(req.body?.dados || {})], { env: PY_ENV, windowsHide: true, cwd: process.cwd() });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+      }
+    }, 12e4);
+    child.stdout.on("data", (d) => {
+      out += d.toString();
+    });
+    child.stderr.on("data", (d) => {
+      err += d.toString();
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      if (!res.headersSent) res.status(500).json({ ok: false, error: e.message });
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      if (res.headersSent) return;
+      try {
+        res.json(JSON.parse(out.trim().split("\n").pop() || "{}"));
+      } catch {
+        res.status(500).json({ ok: false, error: (err.trim().split("\n").pop() || "Falha na ferramenta.").slice(0, 300) });
+      }
+    });
+  });
+  const COMPONENTES_PIP = {
+    transcricao: ["faster-whisper"],
+    ia: ["litellm"],
+    ebooks: ["platformdirs", "keyring", "httpx", "lingua-language-detector"]
+  };
+  app.post("/api/studio/install", express.json(), (req, res) => {
+    const pacotes = COMPONENTES_PIP[String(req.body?.componente || "")];
+    if (!pacotes) return res.status(400).json({ error: "Componente desconhecido." });
+    const job = iniciarStudioJob("pip", [PYTHON_CMD, "-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", "off", ...pacotes]);
+    res.json({ id: job.id });
+  });
+  app.post("/api/studio/file", express.json(), (req, res) => {
+    const arquivo = path.resolve(String(req.body?.path || ""));
+    if (!/\.(epub|pdf|mobi|azw|azw3|prc|txt)$/i.test(arquivo)) return res.status(400).json({ error: "tipo de arquivo n\xE3o aceito" });
+    if (!fs.existsSync(arquivo)) return res.status(404).json({ error: "o arquivo n\xE3o foi encontrado no computador" });
+    res.sendFile(arquivo, { dotfiles: "allow" });
+  });
+  app.post("/api/studio/upload", upload.single("file"), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "Nenhum arquivo enviado." });
+    const pasta = path.join(studioDir, `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
+    fs.mkdirSync(pasta, { recursive: true });
+    const destino = path.join(pasta, nomeSeguro(String(req.body?.filename || req.file.originalname)) || "arquivo");
+    fs.renameSync(req.file.path, destino);
+    res.json({ path: destino });
+  });
+  app.post("/api/studio/work-folder", express.json(), (req, res) => {
+    const base = String(req.body?.base || path.join(process.cwd(), "meus audiobooks"));
+    const titulo = nomeSeguro(req.body?.title) || "Sem t\xEDtulo";
+    const autor = nomeSeguro(req.body?.author);
+    const pasta = path.join(base, autor && autor !== "Desconhecido" ? `${titulo} - ${autor}` : titulo);
+    try {
+      fs.mkdirSync(pasta, { recursive: true });
+      res.json({ path: pasta });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  const EXPLORAR_HOSTS = /* @__PURE__ */ new Set(["itunes.apple.com", "gutendex.com", "www.gutenberg.org", "gutenberg.org", "archive.org", "ia800000.us.archive.org"]);
+  const hostPermitido = (u) => {
+    try {
+      const h = new URL(u).hostname;
+      return EXPLORAR_HOSTS.has(h) || h.endsWith(".archive.org") || h.endsWith(".gutenberg.org");
+    } catch {
+      return false;
+    }
+  };
+  const cacheExplorar = /* @__PURE__ */ new Map();
+  app.get("/api/explore/json", async (req, res) => {
+    const url = String(req.query.url || "");
+    if (!hostPermitido(url)) return res.status(400).json({ error: "Endere\xE7o n\xE3o permitido." });
+    const c = cacheExplorar.get(url);
+    if (c && Date.now() - c.at < 6 * 36e5) {
+      res.type("application/json");
+      return res.send(c.body);
+    }
+    const buscar = async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 45e3);
+      try {
+        return await fetch(url, { headers: { "User-Agent": "BookStudio (+https://github.com/thenauan/audiobook-generator)" }, signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    try {
+      const r = await buscar().catch(() => buscar());
+      const body = await r.text();
+      if (!r.ok) return res.status(502).json({ error: `O site respondeu ${r.status}.` });
+      cacheExplorar.set(url, { at: Date.now(), body });
+      res.type("application/json").send(body);
+    } catch (e) {
+      res.status(502).json({ error: `Sem conex\xE3o (${e?.message || e}).` });
+    }
+  });
+  app.get("/api/explore/cover", async (req, res) => {
+    const url = String(req.query.url || "");
+    let host = "";
+    try {
+      const u = new URL(url);
+      if (u.protocol === "https:") host = u.hostname;
+    } catch {
+    }
+    if (!host || !(hostPermitido(url) || host.endsWith(".mzstatic.com"))) return res.status(400).end();
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": "BookStudio (+https://github.com/thenauan/audiobook-generator)" }, signal: AbortSignal.timeout(2e4) });
+      const tipo = r.headers.get("content-type") || "";
+      if (!r.ok || !tipo.startsWith("image/") || tipo.includes("svg") || /notfound/i.test(r.url)) return res.status(404).end();
+      res.set("Cache-Control", "public, max-age=604800").type(tipo).send(Buffer.from(await r.arrayBuffer()));
+    } catch {
+      res.status(404).end();
+    }
+  });
+  app.post("/api/explore/download", express.json(), async (req, res) => {
+    const url = String(req.body?.url || "");
+    if (!hostPermitido(url)) return res.status(400).json({ error: "Endere\xE7o n\xE3o permitido." });
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": "BookStudio (+https://github.com/thenauan/audiobook-generator)" }, redirect: "follow" });
+      if (!r.ok || !r.body) return res.status(502).json({ error: `O download falhou (${r.status}).` });
+      const pasta = path.join(studioDir, "explorar");
+      fs.mkdirSync(pasta, { recursive: true });
+      const destino = path.join(pasta, nomeSeguro(String(req.body?.filename || "livro")) || "livro");
+      const buf = Buffer.from(await r.arrayBuffer());
+      fs.writeFileSync(destino, buf);
+      res.json({ path: destino, size: buf.length });
+    } catch (e) {
+      res.status(502).json({ error: `O download falhou (${e?.message || e}).` });
     }
   });
   app.all("/api/*", (req, res) => {

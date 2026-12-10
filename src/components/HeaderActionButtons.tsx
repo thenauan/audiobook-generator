@@ -9,6 +9,7 @@ import { morphTriggerAnimate } from './Popovers';
 import { AnchoredPopup } from './AnchoredPopup';
 import { ConfirmView, type MobileHeaderAction } from './MobileHeaderActions';
 import { cn } from '../lib/cn';
+import { HEADER_SWAP } from '../lib/motion';
 
 export interface HeaderAction extends MobileHeaderAction {
   // O pop-up desta ação está aberto (o botão "vira" o pop-up)
@@ -18,6 +19,8 @@ export interface HeaderAction extends MobileHeaderAction {
   text?: string;
   // Sem nada para fazer agora: aparece apagado e não responde
   disabled?: boolean;
+  // Um elemento próprio no lugar do botão (ex.: a barra de filtros da Biblioteca)
+  custom?: React.ReactNode;
 }
 
 const base = "w-9 h-9 flex items-center justify-center rounded-full shadow-xl backdrop-blur-3xl transition-[background-color,border-color,box-shadow,color] duration-200 cursor-pointer [&_svg]:text-inherit";
@@ -44,16 +47,22 @@ export function HeaderActionButtons({ actions }: { actions: HeaderAction[] }) {
 
   return (
     <div className="flex items-center gap-2.5">
-      <AnimatePresence initial={false}>
-        {actions.map(action => {
+      {/* Trocar de tela: os itens da tela anterior somem num fade encolhendo e os da nova surgem crescendo com a mola
+          (passam um pouco do tamanho e se ajustam ao lugar), como os botões de vidro do iOS */}
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div key={actions.map(a => a.id).join('|') || 'vazio'} className="flex items-center gap-2.5" initial="initial" animate="animate" exit="exit">
+        {actions.map(action => <motion.span key={action.id} variants={HEADER_SWAP as any} className="flex">{(() => {
+          if (action.custom) {
+            return (
+              <div className="flex">{action.custom}</div>
+            );
+          }
           const tone = action.tone || (action.danger ? 'danger' : action.active ? 'accent' : 'default');
           return (
             <motion.button data-popup-trigger
               key={action.id}
-              layout="position"
-              initial={{ opacity: 0, scale: 0.85 }}
+              initial={false}
               animate={action.open || confirming?.action.id === action.id ? morphTriggerAnimate(true) : { opacity: action.disabled ? 0.4 : 1, scale: 1, pointerEvents: 'auto' as const }}
-              exit={{ opacity: 0, scale: 0.85, transition: { duration: 0.1 } }}
               transition={SPRING}
               aria-label={action.label}
               aria-disabled={action.disabled || undefined}
@@ -76,7 +85,8 @@ export function HeaderActionButtons({ actions }: { actions: HeaderAction[] }) {
               {action.text && <span>{action.text}</span>}
             </motion.button>
           );
-        })}
+        })()}</motion.span>)}
+        </motion.div>
       </AnimatePresence>
 
       <AnimatePresence>

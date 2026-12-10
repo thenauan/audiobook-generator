@@ -5,8 +5,14 @@ import { transicaoConteudo } from '../navigation/transitions';
 import { UniversalCard } from '../components/cards/UniversalCard';
 import { useApp } from '../app/AppContext';
 import { AiStarsIcon } from '../components/AppGlyph';
+import React from 'react';
+import type { HistoryItem } from '../app/types';
+import { HEADER_SWAP } from '../lib/motion';
+import { createPortal } from 'react-dom';
 
-export function AllAudiobooksScreen() {
+/** Lista agrupada pelo "Ordenar por", com a barra lateral de letras, anos... `embedded`: dentro da Biblioteca (sem
+ *  o título e o vazio desta tela); `renderItem`: como desenhar cada item (obras, e-books e textos têm cards próprios) */
+export function AllAudiobooksScreen({ embedded = false, renderItem }: { embedded?: boolean; renderItem?: (item: HistoryItem) => React.ReactNode } = {}) {
   const { navigateTo, t, playingSnippet, toggleSnippet, activeNavGroupId, sortBy, audiobooksNavGroups, handleScrollToGroup, activeBookMenu, setActiveBookMenu , selectingConverted, selectedConverted, toggleConvertedSelection } = useApp();
   return (
     <motion.div
@@ -17,11 +23,13 @@ export function AllAudiobooksScreen() {
       exit="saindo"
       className={`w-full flex flex-col relative ${audiobooksNavGroups.length > 0 ? (sortBy === 'name-asc' || sortBy === 'name-desc' ? 'pr-[60px]' : 'pr-[74px]') : ''}`}
     >
+      {!embedded && (
       <div className="mb-12 max-md:mb-6">
         <h1 className="text-4xl md:text-5xl font-semibold tracking-tight text-[var(--text-main)]">
           {t.myAudiobooks}
         </h1>
       </div>
+      )}
 
       {audiobooksNavGroups.length === 0 ? (
         <div className="flex flex-col items-center justify-center min-h-[45vh] text-center px-4">
@@ -39,7 +47,7 @@ export function AllAudiobooksScreen() {
             className="h-11 px-6 rounded-full bg-winblue/20 hover:bg-winblue/30 text-winblue shadow-xl backdrop-blur-3xl font-semibold text-sm transition-all flex items-center gap-2.5 cursor-pointer [&_svg]:text-inherit"
           >
             <AiStarsIcon size={18} />
-            <span>Ir para o Conversor</span>
+            <span>Ir para o Estúdio</span>
           </motion.button>
         </div>
       ) : (
@@ -60,7 +68,7 @@ export function AllAudiobooksScreen() {
                   {group.title}
                 </h2>
                 <div className="grid grid-cols-6 gap-4">
-                  {group.items.map((item) => (
+                  {group.items.map((item) => renderItem ? <React.Fragment key={item.id}>{renderItem(item)}</React.Fragment> : (
                     <UniversalCard
                       key={item.id}
                       id={item.id}
@@ -85,6 +93,8 @@ export function AllAudiobooksScreen() {
       )}
 
       {/* Pop up / Barra de Navegação e Filtro Vertical Fixa na Margem Direita */}
+      {typeof document !== 'undefined' && createPortal(
+      <AnimatePresence propagate mode="wait">
       {audiobooksNavGroups.length > 0 && (() => {
         const isAlphabetMode = sortBy === 'name-asc' || sortBy === 'name-desc';
         const hasMoreThan12 = audiobooksNavGroups.length > 12;
@@ -93,8 +103,9 @@ export function AllAudiobooksScreen() {
           : undefined;
 
         return (
-          <aside 
-            className={`fixed z-30 pointer-events-auto flex items-center justify-center transition-all duration-300 right-6 top-1/2 -translate-y-1/2 select-none ${
+          <motion.aside key={`nav-${isAlphabetMode ? 'letras' : 'grupos'}`}
+            variants={HEADER_SWAP as any} initial="initial" animate="animate" exit="exit"
+            className={`fixed z-30 pointer-events-auto flex items-center justify-center transition-[width] duration-300 right-6 top-1/2 -translate-y-1/2 select-none ${
                       isAlphabetMode ? 'w-11' : 'w-[58px]'
                     }`}
             style={{
@@ -137,9 +148,11 @@ export function AllAudiobooksScreen() {
                 );
               })}
             </nav>
-          </aside>
+          </motion.aside>
         );
       })()}
+      </AnimatePresence>,
+      (document.querySelector('.app-shell') as HTMLElement | null) || document.body)}
     </motion.div>
   );
 }

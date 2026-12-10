@@ -3,7 +3,7 @@
 // telas com as transições do esqueleto. O estado fica em app/useAppState.tsx; cada tela em screens/.
 import { lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Settings as SettingsIcon, BookHeadphones, HelpCircle, ChevronLeft, X, Pause, Play, MoreVertical, FileText, Power, CheckCircle2, Loader2, ChevronRight } from 'lucide-react';
+import { MoreHorizontal, Compass, LibraryBig, Search, Settings as SettingsIcon, BookHeadphones, HelpCircle, ChevronLeft, X, Pause, Play, MoreVertical, FileText, Power, CheckCircle2, Loader2, ChevronRight } from 'lucide-react';
 import { RiApps2Line, RiAiGenerateText } from 'react-icons/ri';
 import { Sidebar } from './components/Navigation';
 import { HeaderActionButtons } from './components/HeaderActionButtons';
@@ -14,7 +14,7 @@ import { AppContext } from './app/AppContext';
 import { useAppState } from './app/useAppState';
 import { DevCrashScreen } from './app/DevCrashScreen';
 import { Overlays } from './app/Overlays';
-import { AppGlyph, AiStarsIcon } from './components/AppGlyph';
+import { AppGlyph, AppTitle, AiStarsIcon } from './components/AppGlyph';
 import { WhatsNewScreen } from './components/WhatsNewScreen';
 
 // Telas carregadas só quando abertas (o app abre mais rápido); enquanto carregam, só um ícone girando
@@ -33,6 +33,12 @@ const HelpTopicScreen = lazy(() => import('./screens/HelpTopicScreen').then(m =>
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then(m => ({ default: m.SettingsScreen })));
 const SettingsInterfaceScreen = lazy(() => import('./screens/SettingsInterfaceScreen').then(m => ({ default: m.SettingsInterfaceScreen })));
 const SettingsConversionScreen = lazy(() => import('./screens/SettingsConversionScreen').then(m => ({ default: m.SettingsConversionScreen })));
+const SettingsAIScreen = lazy(() => import('./screens/SettingsAIScreen').then(m => ({ default: m.SettingsAIScreen })));
+const ExploreItemScreen = lazy(() => import('./screens/ExploreItemScreen').then(m => ({ default: m.ExploreItemScreen })));
+const ExploreSectionScreen = lazy(() => import('./screens/ExploreSectionScreen').then(m => ({ default: m.ExploreSectionScreen })));
+const SynopsisScreen = lazy(() => import('./screens/SynopsisScreen').then(m => ({ default: m.SynopsisScreen })));
+const WorkScreen = lazy(() => import('./screens/WorkScreen').then(m => ({ default: m.WorkScreen })));
+const ExploreScreen = lazy(() => import('./screens/ExploreScreen').then(m => ({ default: m.ExploreScreen })));
 const SettingsStorageScreen = lazy(() => import('./screens/SettingsStorageScreen').then(m => ({ default: m.SettingsStorageScreen })));
 const SettingsAboutScreen = lazy(() => import('./screens/SettingsAboutScreen').then(m => ({ default: m.SettingsAboutScreen })));
 
@@ -46,7 +52,9 @@ function TelaCarregando() {
 
 export default function App() {
   const app = useAppState();
-  const { mainScrollRef, isMobile, currentScreen, activeScreenKey, currentRoot, navigateBack, resolvedTheme, t, headerBlurRef, isTitleScrolledPast, editingBook, editingFileId, editingText, currentScreenTitle, getPreviousScreenTitle, headerActions, selectRoot, historyBadge, showBack, navigateTo, interfaceLang, showToast, playingSnippet, toggleSnippet, addToSearchHistory, setViewingTextModal, setViewingTextAnchor, activeBookMenu, setActiveBookMenu, activeTextMenu, setActiveTextMenu, searchInputRef, searchQuery, setSearchQuery, computedSearchResults, setIsDevModeActive, handleExitDevMode, devModeOptions, toastMessage, toastAction, setToastMessage } = app;
+  const { mainScrollRef, isMobile, currentScreen, activeScreenKey, currentRoot, navigateBack, resolvedTheme, t, headerBlurRef, isTitleScrolledPast, editingBook, editingFileId, editingText, currentScreenTitle, getPreviousScreenTitle, headerActions, selectRoot, historyBadge, showBack, navigateTo, interfaceLang, showToast, playingSnippet, toggleSnippet, addToSearchHistory, setViewingTextModal, setViewingTextAnchor, activeBookMenu, setActiveBookMenu, activeTextMenu, setActiveTextMenu, searchInputRef, searchQuery, setSearchQuery, computedSearchResults, setIsDevModeActive, handleExitDevMode, devModeOptions, toastMessage, toastAction, setToastMessage, history: libraryHistory, libraryWorks, setOpenWorkKey, revealInLibrary } = app;
+  /** A obra (livro com mais de um arquivo na Biblioteca) de que o item faz parte */
+  const obraDe = (id: string) => libraryWorks.find(w => w.items.length > 1 && w.items.some(x => x.id === id));
 
   // Primeira abertura: boas-vindas e configuração inicial antes do app
   if (app.showWelcomeModal || app.showInitialConfigModal) {
@@ -74,17 +82,16 @@ export default function App() {
       {/* Menu lateral (computador) */}
       <Sidebar
         brand={
-          // Como o título do Audiobook Player: símbolo e palavra da mesma altura, colados. "Generator" é bem mais
-          // longa que "Player", então o tamanho é menor para caber no menu (36 px em vez de 42 px)
-          <button type="button" onClick={() => selectRoot('converter')} aria-label="Audiobook Generator" className="flex items-baseline gap-[2px] text-[36px] leading-none tracking-tight cursor-pointer select-none">
-            <AppGlyph size="0.72em" className="shrink-0" />
-            <span className="font-normal whitespace-nowrap" translate="no">Generator</span>
+          // Como o título do Audiobook Player: símbolo e "Studio" colados e da mesma altura, no mesmo tamanho (42 px)
+          <button type="button" onClick={() => selectRoot('converter')} aria-label="BookStudio" className="flex items-baseline cursor-pointer select-none">
+            <AppTitle size={42} />
           </button>
         }
         topItems={[
           { id: 'search', label: t.search, icon: <Search size={18} /> },
           { id: 'converter', label: t.converter, icon: <AiStarsIcon size={18} /> },
-          { id: 'history', label: t.history, icon: <BookHeadphones size={18} />, badge: historyBadge, highlight: app.historyBadgeActive },
+          { id: 'history', label: t.history, icon: <LibraryBig size={18} />, badge: historyBadge, highlight: app.historyBadgeActive },
+          { id: 'explore', label: 'Explorar', icon: <Compass size={18} /> },
         ]}
         bottomItems={[
           { id: 'other-apps', label: t.otherApps, icon: <RiApps2Line size={18} /> },
@@ -145,7 +152,9 @@ export default function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -5, scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.55 }}
-                  className="absolute left-1/2 -translate-x-1/2 top-[var(--app-header-top)] h-9 flex items-center justify-center pointer-events-auto cursor-default z-30 max-w-[42%] sm:max-w-[50%] md:max-w-[58%]"
+                  className={cn("absolute top-[var(--app-header-top)] h-9 flex items-center justify-center pointer-events-auto cursor-default z-30 max-w-[42%] sm:max-w-[50%] md:max-w-[58%]",
+                    // Biblioteca: no centro o título encostaria na barra de filtros
+                    currentScreen === 'history' ? "left-8 rtl:left-auto rtl:right-8" : "left-1/2 -translate-x-1/2")}
                   title={currentScreenTitle}
                 >
                   <div className="relative flex items-center justify-center max-w-full">
@@ -287,28 +296,36 @@ export default function App() {
                                         </div>
                                       ) : (
                                         <>
-                                          {computedSearchResults.books.map((book) => {
+                                          {/* Resultados como no Audiobook Player: linha arredondada, capa de livro e, ao passar o mouse,
+                                              os botões no desenho padrão (vidro, sombra, crescem com o mouse), com espaço entre eles */}
+                                          {computedSearchResults.books.filter((b, i, todos) => { const o = obraDe(b.id); return !o || todos.findIndex(x => obraDe(x.id) === o) === i; }).map((book) => {
+                                            // Livro com mais de um arquivo na Biblioteca: um resultado só, a obra
+                                            const obra = obraDe(book.id);
                                             const isPlaying = playingSnippet?.path === book.path;
+                                            const audio = !obra && (!book.kind || book.kind === 'audiobook') && book.path;
+                                            const tipo = obra ? 'Obra' : book.kind === 'ebook' ? `E-book${book.ebookFormat ? ' ' + book.ebookFormat.toUpperCase() : ''}` : book.kind === 'sync' ? 'Texto sincronizado' : 'Audiobook';
+                                            const menuAberto = activeBookMenu?.item.id === book.id;
                                             return (
                                               <div
                                                 key={book.id}
-                                                onClick={() => {
-                                                  addToSearchHistory(searchQuery);
+                                                onClick={(e) => {
+                                                  addToSearchHistory(searchQuery); addToSearchHistory(book.title);
                                                   setSearchQuery('');
-                                                  if (book.path) {
-                                                    toggleSnippet(book.path);
-                                                  }
+                                                  // Parte de uma obra com mais de um arquivo: abre a página da obra. Sozinho: aparece em destaque na Biblioteca
+                                                  if (obra) { setOpenWorkKey(obra.key); navigateTo('work'); return; }
+                                                  revealInLibrary(book.id, book.kind === 'ebook' ? 'ebooks' : book.kind === 'sync' ? 'texts' : 'audiobooks');
                                                 }}
-                                                className="group/searchitem relative flex items-center gap-3.5 py-2 pl-2.5 pr-4 rounded-2xl cursor-pointer transition-all hover:bg-[var(--button-secondary-bg)]/50 select-none"
+                                                className={`group/searchitem relative flex items-center gap-3.5 py-2.5 pl-2.5 pr-[18px] rtl:pl-[18px] rtl:pr-2.5 rounded-3xl cursor-pointer transition-all select-none ${menuAberto ? 'bg-[var(--button-secondary-bg)]/50 shadow-sm z-30' : 'hover:bg-[var(--button-secondary-bg)]/50 z-10'}`}
                                               >
-                                                <div className="relative h-12 aspect-[1/1.6] shrink-0 rounded-[14px] overflow-hidden shadow-sm bg-black/20">
+                                                <div className="relative h-12 aspect-[1/1.6] shrink-0 rounded-lg overflow-hidden shadow-sm bg-black/20">
                                                   <img
-                                                    src={book.cover || getGenericBookCover(book.title, book.author)}
+                                                    src={book.customCover || book.cover || getGenericBookCover(book.title, book.author)}
+                                                    onError={(e) => { const el = e.currentTarget; if (!el.dataset.fallback) { el.dataset.fallback = '1'; el.src = getGenericBookCover(book.title, book.author); } }}
                                                     alt={book.title}
                                                     className="w-full h-full object-cover"
                                                   />
                                                   {isPlaying && (
-                                                    <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center">
+                                                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                                                       <div className="w-2 h-2 rounded-full bg-winblue animate-ping" />
                                                     </div>
                                                   )}
@@ -317,81 +334,80 @@ export default function App() {
                                                 <div className="flex-1 overflow-hidden">
                                                   <p className="text-sm font-bold text-[var(--text-main)] truncate">{book.title}</p>
                                                   <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                                                    Audiobook • {book.author}{book.genre ? ` • ${book.genre}` : ''}
+                                                    {tipo}{obra && <> • {obra.items.length} <span>arquivos</span></>} • {book.author}{book.genre ? ` • ${book.genre}` : ''}
                                                   </p>
                                                 </div>
 
-                                                <div className={`flex items-center gap-1 shrink-0 transition-opacity duration-200 ${isPlaying || activeBookMenu?.item.id === book.id ? 'opacity-100' : 'opacity-0 group-hover/searchitem:opacity-100 focus-within:opacity-100'}`}>
-                                                  {book.path && (
+                                                <div className={`flex items-center gap-2 shrink-0 transition-opacity duration-200 ${isPlaying || menuAberto ? 'opacity-100' : 'opacity-0 group-hover/searchitem:opacity-100 focus-within:opacity-100'}`}>
+                                                  {audio && (
                                                     <motion.button
-                                                      onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        toggleSnippet(book.path!);
-                                                      }}
-                                                      className="w-8 h-8 rounded-full bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center justify-center transition-all cursor-pointer"
-                                                      title={isPlaying ? "Parar trecho" : "Ouvir trecho"}
+                                                      data-hover-grow
+                                                      onClick={(e) => { e.stopPropagation(); toggleSnippet(book.path!); }}
+                                                      className="w-8 h-8 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center justify-center transition-colors cursor-pointer"
+                                                      title={isPlaying ? 'Parar trecho' : 'Ouvir trecho'}
                                                     >
                                                       {isPlaying ? <Pause size={14} /> : <Play size={14} className="translate-x-[1px]" />}
                                                     </motion.button>
                                                   )}
-                                                  <motion.button data-popup-trigger
-                                                    animate={activeBookMenu?.item.id === book.id ? { scale: 1.22, opacity: 0, pointerEvents: 'none' } : { scale: 1, opacity: 1, pointerEvents: 'auto' }}
-                                                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                                                  {!obra && <motion.button data-popup-trigger
+                                                    animate={menuAberto ? { scale: 1.22, opacity: 0, pointerEvents: 'none' } : { scale: 1, opacity: 1, pointerEvents: 'auto' }}
+                                                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                                                     onClick={(e) => {
                                                       e.stopPropagation();
                                                       clearButtonCoverAnchorCache(e.currentTarget);
-                                                      setActiveBookMenu({ item: book, anchorEl: e.currentTarget });
+                                                      addToSearchHistory(searchQuery); addToSearchHistory(book.title); setActiveBookMenu({ item: book, anchorEl: e.currentTarget });
                                                     }}
-                                                    className="w-8 h-8 rounded-full bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center justify-center transition-all cursor-pointer"
-                                                    title="Opções"
+                                                    className="w-8 h-8 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center justify-center transition-colors cursor-pointer"
+                                                    title="Mais opções"
                                                   >
-                                                    <MoreVertical size={14} />
-                                                  </motion.button>
+                                                    <MoreHorizontal size={16} />
+                                                  </motion.button>}
                                                 </div>
                                               </div>
                                             );
                                           })}
 
                                           {computedSearchResults.texts.map((text) => {
-                                            const coverUrl = text.cover || getGenericTextCover(text.title, text.author, text.coverColor);
-
+                                            // Capa: a do audiobook ou e-book da mesma obra; genérica só se não houver
+                                            const norm = (s?: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+                                            const daObra = libraryHistory.find(h => norm(h.title) === norm(text.title) && (h.customCover || h.cover));
+                                            const coverUrl = daObra?.customCover || daObra?.cover || getGenericBookCover(text.title, text.author || '');
+                                            const menuAberto = activeTextMenu?.item.id === text.id;
                                             return (
                                               <div data-popup-trigger
                                                 key={text.id}
                                                 onClick={(e) => {
-                                                  addToSearchHistory(searchQuery);
+                                                  addToSearchHistory(searchQuery); addToSearchHistory(text.title);
                                                   setSearchQuery('');
-                                                  setViewingTextAnchor(e.currentTarget);
-                                                  setViewingTextModal(text);
+                                                  // O texto aparece em destaque na aba Textos da Biblioteca
+                                                  revealInLibrary(`text:${text.id}`, 'texts');
                                                 }}
-                                                className="group/searchitem relative flex items-center gap-3.5 py-2 pl-2.5 pr-4 rounded-2xl cursor-pointer transition-all hover:bg-[var(--button-secondary-bg)]/50 select-none"
+                                                className={`group/searchitem relative flex items-center gap-3.5 py-2.5 pl-2.5 pr-[18px] rtl:pl-[18px] rtl:pr-2.5 rounded-3xl cursor-pointer transition-all select-none ${menuAberto ? 'bg-[var(--button-secondary-bg)]/50 shadow-sm z-30' : 'hover:bg-[var(--button-secondary-bg)]/50 z-10'}`}
                                               >
-                                                <img
-                                                  src={coverUrl}
-                                                  alt={text.title}
-                                                  className="w-10 h-10 rounded-[14px] aspect-square object-cover shrink-0 shadow-sm"
-                                                />
+                                                <div className="relative h-12 aspect-[1/1.6] shrink-0 rounded-lg overflow-hidden shadow-sm bg-black/20">
+                                                  <img src={coverUrl} alt={text.title} className="w-full h-full object-cover" />
+                                                </div>
 
                                                 <div className="flex-1 overflow-hidden">
                                                   <p className="text-sm font-bold text-[var(--text-main)] truncate">{text.title}</p>
                                                   <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                                                    {text.author ? `${text.author} • ` : ''}Texto • {text.tone || text.genre || 'Narrativo'} • {text.wordCount || 0} palavras
+                                                    Texto • {text.author ? `${text.author} • ` : ''}{text.wordCount || 0} palavras
                                                   </p>
                                                 </div>
 
-                                                <div className={`flex items-center gap-1 shrink-0 transition-opacity duration-200 ${activeTextMenu?.item.id === text.id ? 'opacity-100' : 'opacity-0 group-hover/searchitem:opacity-100 focus-within:opacity-100'}`}>
+                                                <div className={`flex items-center gap-2 shrink-0 transition-opacity duration-200 ${menuAberto ? 'opacity-100' : 'opacity-0 group-hover/searchitem:opacity-100 focus-within:opacity-100'}`}>
                                                   <motion.button data-popup-trigger
-                                                    animate={activeTextMenu?.item.id === text.id ? { scale: 1.22, opacity: 0, pointerEvents: 'none' } : { scale: 1, opacity: 1, pointerEvents: 'auto' }}
-                                                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                                                    animate={menuAberto ? { scale: 1.22, opacity: 0, pointerEvents: 'none' } : { scale: 1, opacity: 1, pointerEvents: 'auto' }}
+                                                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                                                     onClick={(e) => {
                                                       e.stopPropagation();
                                                       clearButtonCoverAnchorCache(e.currentTarget);
-                                                      setActiveTextMenu({ item: text, anchorEl: e.currentTarget });
+                                                      addToSearchHistory(searchQuery); addToSearchHistory(text.title); setActiveTextMenu({ item: text, anchorEl: e.currentTarget });
                                                     }}
-                                                    className="w-8 h-8 rounded-full bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center justify-center transition-all cursor-pointer"
-                                                    title="Opções"
+                                                    className="w-8 h-8 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center justify-center transition-colors cursor-pointer"
+                                                    title="Mais opções"
                                                   >
-                                                    <MoreVertical size={14} />
+                                                    <MoreHorizontal size={16} />
                                                   </motion.button>
                                                 </div>
                                               </div>
@@ -439,9 +455,9 @@ export default function App() {
 
             {/* Ações da tela: um botão redondo por ação */}
             <div className="flex items-center gap-2.5 pointer-events-auto shrink-0 z-40">
-              {headerActions.length > 0 && (
-                <HeaderActionButtons key={activeScreenKey} actions={headerActions} />
-              )}
+              {/* Sempre montado: ao trocar de tela, os botões da anterior saem num fade encolhendo e os da nova entram
+                  com a mola (recriar o componente a cada tela pulava as duas animações) */}
+              <HeaderActionButtons actions={headerActions} />
             </div>
           </div>
         </div>
@@ -507,6 +523,11 @@ export default function App() {
               TELA 5: OUTROS APPS (VITRINE DO ECOSSISTEMA - INCLUI PLAYER DE AUDIOBOOKS)
               ========================================================================= */}
           {currentScreen === 'other-apps' && <OtherAppsScreen key="screen-other-apps" />}
+          {currentScreen === 'explore' && <ExploreScreen key="screen-explore" />}
+          {currentScreen === 'work' && <WorkScreen key="screen-work" />}
+          {currentScreen === 'explore-item' && <ExploreItemScreen key="screen-explore-item" />}
+          {currentScreen === 'explore-section' && <ExploreSectionScreen key="screen-explore-section" />}
+          {currentScreen === 'synopsis' && <SynopsisScreen key="screen-synopsis" />}
 
           {/* =========================================================================
               TELA 6: AJUDA (CENTRAL DE AJUDA E DOCUMENTAÇÃO FLUENT)
@@ -541,6 +562,7 @@ export default function App() {
               SUBTELA AJUSTES: ARMAZENAMENTO & PASTAS
               ========================================================================= */}
           {currentScreen === 'settings-storage' && <SettingsStorageScreen key="screen-settings-storage" />}
+          {currentScreen === 'settings-ai' && <SettingsAIScreen key="screen-settings-ai" />}
 
           {/* =========================================================================
               SUBTELA AJUSTES: SISTEMA E SOBRE

@@ -30,7 +30,7 @@ const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch {
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bloqueado */ } };
 const SEIS_HORAS = 6 * 60 * 60 * 1000;
 
-const NOTAS_SIMULADAS = `# 🚀 Audiobook Generator with AI — Version 9.9.9
+const NOTAS_SIMULADAS = `# 🚀 BookStudio — Version 9.9.9
 
 Simulação do Modo de Desenvolvedor: nada é baixado nem instalado.
 

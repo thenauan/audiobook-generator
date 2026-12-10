@@ -18,13 +18,13 @@ export function AppGlyph({ size, className }: { size?: number | string; classNam
   );
 }
 
-// Título do app: o símbolo e "Generator" colados e da mesma altura (o símbolo tem a altura das maiúsculas),
-// como o título do Audiobook Player. `size` é o tamanho da letra
+// Título do app: o símbolo e "Studio" colados e da mesma altura (o símbolo tem a altura das maiúsculas), na mesma
+// letra do título do Audiobook Player (a do sistema, em peso 900). `size` é o tamanho da letra
 export function AppTitle({ size, className = '' }: { size: number | string; className?: string }) {
   return (
-    <span className={`inline-flex items-baseline gap-[2px] leading-none tracking-tight whitespace-nowrap ${className}`} style={{ fontSize: size }} aria-label="Audiobook Generator" translate="no">
+    <span className={`inline-flex items-baseline gap-[2px] leading-none tracking-tight whitespace-nowrap ${className}`} style={{ fontSize: size }} aria-label="BookStudio" translate="no">
       <AppGlyph size="0.72em" className="shrink-0" />
-      <span className="font-normal" aria-hidden="true">Generator</span>
+      <span className="brand-wordmark" aria-hidden="true">Studio</span>
     </span>
   );
 }

@@ -15,21 +15,55 @@ import { SettingToggle } from '../components/cards/SettingToggle';
 import { GENRES, SUBGENRES, toggleGenre, splitGenres } from '../data/genres';
 import { VoiceSampleButton } from '../lib/voiceSample';
 import { useApp } from '../app/AppContext';
+import { CoverPageTint, useCoverColor } from '../components/CoverPageTint';
+import { StudioTags } from '../studio/StudioTags';
+import { actionOf } from '../studio/studio';
 import { AnchoredPopup } from '../components/AnchoredPopup';
 import { ConfirmPanel } from '../components/ConfirmPanel';
 import { voicesFor, languageCode, voiceLang, hasSample } from '../data/voices';
 
 export function EditAudiobookScreen() {
-  const { showToast, playingVoiceCode, toggleVoiceSample, editingBook, editBookTitle, setEditBookTitle, editBookAuthor, setEditBookAuthor, editBookCategory, setEditBookCategory, editBookSubgenre, setEditBookSubgenre, editBookNarrator, setEditBookNarrator, editBookLanguage, setEditBookLanguage, editBookYear, setEditBookYear, editBookVoice, setEditBookVoice, editBookFileType, setEditBookFileType, editBookGenerateSyncText, setEditBookGenerateSyncText, editBookRequiresTranslation, setEditBookRequiresTranslation, editBookCover, setEditBookCover, editCoverColor, setEditCoverColor, editBookDescription, setEditBookDescription, editBookChapters, setEditBookChapters, editBookPronunciationMap, setEditBookPronunciationMap, pronOrigInput, setPronOrigInput, pronRepInput, setPronRepInput, previewChapter, setPreviewChapter, previewChapterAnchor, setPreviewChapterAnchor, editBookHasTranscript, setEditBookHasTranscript, editBookTranscriptFileName, setEditBookTranscriptFileName, editBookCoverInputRef, editBookTranscriptInputRef, pronTagsScrollRef, handlePronMouseDown, handlePronMouseLeaveOrUp, handlePronMouseMove, handleSplitLongChapter, availableVoices, editingFileId, defaultVoice } = useApp();
+  const { showToast, playingVoiceCode, toggleVoiceSample, editingBook, editBookTitle, setEditBookTitle, editBookAuthor, setEditBookAuthor, editBookCategory, setEditBookCategory, editBookSubgenre, setEditBookSubgenre, editBookNarrator, setEditBookNarrator, editBookLanguage, setEditBookLanguage, editBookYear, setEditBookYear, editBookVoice, setEditBookVoice, editBookFileType, setEditBookFileType, editBookGenerateSyncText, setEditBookGenerateSyncText, editBookRequiresTranslation, setEditBookRequiresTranslation, editBookCover, setEditBookCover, editCoverColor, setEditCoverColor, editBookDescription, setEditBookDescription, editBookChapters, setEditBookChapters, editBookPronunciationMap, setEditBookPronunciationMap, pronOrigInput, setPronOrigInput, pronRepInput, setPronRepInput, previewChapter, setPreviewChapter, previewChapterAnchor, setPreviewChapterAnchor, editBookHasTranscript, setEditBookHasTranscript, editBookTranscriptFileName, setEditBookTranscriptFileName, editBookCoverInputRef, editBookTranscriptInputRef, pronTagsScrollRef, handlePronMouseDown, handlePronMouseLeaveOrUp, handlePronMouseMove, handleSplitLongChapter, availableVoices, editingFileId, defaultVoice, files, updateFile, activeSettingSelector, setActiveSettingSelector, playingSnippet, toggleSnippet } = useApp();
   const [todosGeneros, setTodosGeneros] = React.useState(false);
   const [todosSubgeneros, setTodosSubgeneros] = React.useState(false);
   // Editando um e-book da lista do Conversor (ainda não convertido) ou um audiobook pronto do Histórico
   const isPendingConversion = Boolean(editingFileId);
+  // BookStudio: a tela mostra só o que vale para o arquivo e a ação escolhida (voz, formato, pronúncia e capítulos
+  // são da narração; as outras ações têm as suas opções e, nos e-books, os metadados extras)
+  const editFile = editingFileId ? files.find(f => f.id === editingFileId) : undefined;
+  const acaoEdit = editFile ? actionOf(editFile) : 'audiobook';
+  const narrar = isPendingConversion && acaoEdit === 'audiobook';
+  // Audiobook no Estúdio com capítulos lidos do arquivo: os títulos podem ser editados (vão para o arquivo convertido)
+  const editandoAudio = editBookChapters.length > 0 && editBookChapters.every(c => typeof c.start === 'number' && typeof c.end === 'number')
+    && ((isPendingConversion && editFile?.kind === 'audio') || (!isPendingConversion && (!editingBook?.kind || editingBook.kind === 'audiobook')));
+  // O arquivo de áudio cujos trechos são ouvidos
+  const audioDaEdicao = isPendingConversion ? (editFile?.diskPath || '') : (editingBook?.path || '');
+  const tempo = (s?: number | string) => { const n = Math.round(Number(s) || 0); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), x = n % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+  const extras = editFile?.studio || {};
+  const setExtra = (campo: 'series' | 'seriesIndex' | 'publisher' | 'isbn', v: string) => editFile && updateFile(editFile.id, { studio: { ...extras, [campo]: v } });
   const [confirmRemoveChapter, setConfirmRemoveChapter] = React.useState<{ index: number; anchor: HTMLElement } | null>(null);
   // Excluir uma marcação de capítulo: o texto dela passa para o capítulo anterior (ou o seguinte, se for o primeiro)
   const removerMarcacao = (i: number) => {
     if (editBookChapters.length <= 1) {
       showToast("O livro deve conter ao menos um capítulo inicial.");
+      return;
+    }
+    if (editandoAudio) {
+      // Audiobook: o áudio do capítulo passa para o anterior (ou para o seguinte, se for o primeiro); nada é cortado
+      setEditBookChapters(prev => {
+        if (prev.length <= 1) return prev;
+        const next = [...prev];
+        if (i > 0) {
+          const end = next[i].end ?? next[i - 1].end;
+          next[i - 1] = { ...next[i - 1], end, duration: Math.max(0, (end || 0) - (next[i - 1].start || 0)) };
+        } else {
+          const start = next[0].start ?? 0;
+          next[1] = { ...next[1], start, duration: Math.max(0, (next[1].end || 0) - start) };
+        }
+        next.splice(i, 1);
+        return next;
+      });
+      showToast(i > 0 ? 'Capítulo excluído: o áudio dele agora faz parte do capítulo anterior.' : 'Capítulo excluído: o áudio dele agora faz parte do capítulo seguinte.');
       return;
     }
     setEditBookChapters(prev => {
@@ -66,6 +100,8 @@ export function EditAudiobookScreen() {
     });
     showToast("Marcação excluída. Conteúdo integrado ao capítulo anterior.");
   };
+  // Como no Player: a página de edição fica na cor da capa, e muda junto quando a capa ou a cor escolhida muda
+  const corCapa = useCoverColor(editBookCover || undefined, editBookTitle || editingBook?.title, editBookAuthor || editingBook?.author, editBookCover ? undefined : editCoverColor || undefined);
   return (() => {
     const getLangFamily = (langStr: string) => {
       const s = (langStr || '').toLowerCase().trim();
@@ -97,6 +133,7 @@ export function EditAudiobookScreen() {
       : 'Francisca Neural';
 
     return (
+    <CoverPageTint color={corCapa}>
     <motion.div
       key="screen-edit-audiobook"
       variants={transicaoConteudo}
@@ -118,7 +155,7 @@ export function EditAudiobookScreen() {
               alt={editBookTitle || editingBook?.title || 'Desconhecido'} 
               className="w-full h-full object-cover rounded-3xl transition-all aspect-[1/1.6]"
             />
-            <div className="absolute inset-0 bg-black/55 opacity-100 transition-opacity flex flex-col items-center justify-center gap-2.5 p-4 text-center backdrop-blur-xs">
+            <div className="absolute inset-0 rounded-[inherit] bg-black/55 opacity-100 transition-opacity flex flex-col items-center justify-center gap-2.5 p-4 text-center backdrop-blur-xs">
               {Boolean(editBookCover) && (
                 <motion.button 
                   type="button"
@@ -164,7 +201,7 @@ export function EditAudiobookScreen() {
               <span className="text-xs font-semibold text-[var(--text-muted)]">
                 Cor da capa
               </span>
-              <div className="grid grid-cols-6 gap-x-3 gap-y-3.5 justify-items-center px-2.5 py-3 rounded-2xl bg-card/60 backdrop-blur-md shadow-sm w-full">
+              <div className="grid grid-cols-6 gap-x-3 gap-y-3.5 justify-items-center px-2.5 py-3 rounded-2xl bg-[var(--ios-fill)] backdrop-blur-md shadow-sm w-full">
                 {COVER_COLOR_PICKER.map(c => {
                   const isSelected = editCoverColor.toLowerCase() === c.hex.toLowerCase();
                   return (
@@ -215,7 +252,7 @@ export function EditAudiobookScreen() {
                 boxShadow: ['0 0 0px rgba(239, 68, 68, 0)', '0 0 16px rgba(239, 68, 68, 0.35)', '0 0 0px rgba(239, 68, 68, 0)']
               } : { scale: 1 }}
               transition={!editBookTitle.trim() ? { repeat: Infinity, duration: 1.5, ease: "easeInOut" } : { duration: 0.2 }}
-              className={`w-full rounded-full transition-all ${!editBookTitle.trim() ? 'border border-red-500/80 bg-red-500/5' : ' bg-card/75'}`}
+              className={`w-full rounded-full transition-all ${!editBookTitle.trim() ? 'border border-red-500/80 bg-red-500/5' : ' bg-[var(--ios-fill)]'}`}
             >
               <input 
                 type="text"
@@ -249,7 +286,7 @@ export function EditAudiobookScreen() {
                 boxShadow: ['0 0 0px rgba(239, 68, 68, 0)', '0 0 16px rgba(239, 68, 68, 0.35)', '0 0 0px rgba(239, 68, 68, 0)']
               } : { scale: 1 }}
               transition={!editBookAuthor.trim() ? { repeat: Infinity, duration: 1.5, ease: "easeInOut" } : { duration: 0.2 }}
-              className={`w-full rounded-full transition-all ${!editBookAuthor.trim() ? 'border border-red-500/80 bg-red-500/5' : ' bg-card/75'}`}
+              className={`w-full rounded-full transition-all ${!editBookAuthor.trim() ? 'border border-red-500/80 bg-red-500/5' : ' bg-[var(--ios-fill)]'}`}
             >
               <input 
                 type="text"
@@ -269,7 +306,7 @@ export function EditAudiobookScreen() {
               type="text"
               value={editBookCategory}
               onChange={(e) => setEditBookCategory(e.target.value)}
-              className="w-full h-11 px-5 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
+              className="w-full h-11 px-5 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
               placeholder="Gêneros, separados por vírgula (ex: Romance, LGBTQIA+)"
             />
             <div className="flex flex-wrap gap-1.5 mt-2">
@@ -278,12 +315,12 @@ export function EditAudiobookScreen() {
                   key={g}
                   type="button"
                   onClick={() => setEditBookCategory(toggleGenre(editBookCategory, g))}
-                  className={`text-[10px] font-medium px-2.5 py-1 rounded-full transition-all cursor-pointer ${splitGenres(editBookCategory).some(x => x.toLowerCase() === g.toLowerCase()) ? 'bg-winblue/15 text-winblue' : 'bg-card/75 text-[var(--text-muted)] hover:bg-[var(--hover-fill)] hover:text-white'}`}
+                  className={`text-[10px] font-medium px-2.5 py-1 rounded-full transition-all cursor-pointer ${splitGenres(editBookCategory).some(x => x.toLowerCase() === g.toLowerCase()) ? 'bg-winblue/15 text-winblue' : 'bg-[var(--ios-fill)] text-[var(--text-muted)] hover:bg-[var(--hover-fill)] hover:text-white'}`}
                 >
                   {g}
                 </button>
               ))}
-              <button type="button" onClick={() => setTodosGeneros(v => !v)} className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-card/75 hover:bg-[var(--hover-fill)] text-winblue transition-all cursor-pointer">
+              <button type="button" onClick={() => setTodosGeneros(v => !v)} className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-[var(--ios-fill)] hover:bg-[var(--hover-fill)] text-winblue transition-all cursor-pointer">
                 {todosGeneros ? 'Ver menos' : `Ver todos (${GENRES.length})`}
               </button>
             </div>
@@ -298,7 +335,7 @@ export function EditAudiobookScreen() {
                 type="text"
                 value={editBookSubgenre}
                 onChange={(e) => setEditBookSubgenre(e.target.value)}
-                className="w-full h-11 px-5 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
+                className="w-full h-11 px-5 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
                 placeholder="Subgêneros, separados por vírgula (ex: Romantasia, Ficção Queer)"
               />
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -307,12 +344,12 @@ export function EditAudiobookScreen() {
                     key={sg}
                     type="button"
                     onClick={() => setEditBookSubgenre(toggleGenre(editBookSubgenre, sg))}
-                    className={`text-[10px] font-medium px-2.5 py-1 rounded-full transition-all cursor-pointer ${splitGenres(editBookSubgenre).some(x => x.toLowerCase() === sg.toLowerCase()) ? 'bg-winblue/15 text-winblue' : 'bg-card/75 text-[var(--text-muted)] hover:bg-[var(--hover-fill)] hover:text-white'}`}
+                    className={`text-[10px] font-medium px-2.5 py-1 rounded-full transition-all cursor-pointer ${splitGenres(editBookSubgenre).some(x => x.toLowerCase() === sg.toLowerCase()) ? 'bg-winblue/15 text-winblue' : 'bg-[var(--ios-fill)] text-[var(--text-muted)] hover:bg-[var(--hover-fill)] hover:text-white'}`}
                   >
                     {sg}
                   </button>
                 ))}
-                <button type="button" onClick={() => setTodosSubgeneros(v => !v)} className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-card/75 hover:bg-[var(--hover-fill)] text-winblue transition-all cursor-pointer">
+                <button type="button" onClick={() => setTodosSubgeneros(v => !v)} className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-[var(--ios-fill)] hover:bg-[var(--hover-fill)] text-winblue transition-all cursor-pointer">
                   {todosSubgeneros ? 'Ver menos' : `Ver todos (${SUBGENRES.length})`}
                 </button>
               </div>
@@ -325,7 +362,7 @@ export function EditAudiobookScreen() {
                 type="text"
                 value={editBookYear}
                 onChange={(e) => setEditBookYear(e.target.value)}
-                className="w-full h-11 px-5 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
+                className="w-full h-11 px-5 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
                 placeholder="Ano (ex: 1899)"
               />
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -334,7 +371,7 @@ export function EditAudiobookScreen() {
                     key={yr}
                     type="button"
                     onClick={() => setEditBookYear(yr)}
-                    className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-card/75 hover:bg-[var(--hover-fill)] hover:text-white text-[var(--text-muted)] transition-all cursor-pointer"
+                    className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-[var(--ios-fill)] hover:bg-[var(--hover-fill)] hover:text-white text-[var(--text-muted)] transition-all cursor-pointer"
                   >
                     {yr}
                   </button>
@@ -352,7 +389,7 @@ export function EditAudiobookScreen() {
                 type="text"
                 value={editBookNarrator}
                 onChange={(e) => setEditBookNarrator(e.target.value)}
-                className="w-full h-11 px-5 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
+                className="w-full h-11 px-5 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
                 placeholder="Nome do(a) Narrador(a)"
               />
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -366,7 +403,7 @@ export function EditAudiobookScreen() {
                     key={nr}
                     type="button"
                     onClick={() => setEditBookNarrator(nr)}
-                    className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-card/75 hover:bg-[var(--hover-fill)] hover:text-white text-[var(--text-muted)] transition-all cursor-pointer"
+                    className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-[var(--ios-fill)] hover:bg-[var(--hover-fill)] hover:text-white text-[var(--text-muted)] transition-all cursor-pointer"
                   >
                     {nr}
                   </button>
@@ -381,7 +418,7 @@ export function EditAudiobookScreen() {
                 type="text"
                 value={editBookLanguage}
                 onChange={(e) => setEditBookLanguage(e.target.value)}
-                className="w-full h-11 px-5 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
+                className="w-full h-11 px-5 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all"
                 placeholder="Idioma da obra"
               />
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -400,7 +437,7 @@ export function EditAudiobookScreen() {
                     key={l.val}
                     type="button"
                     onClick={() => setEditBookLanguage(l.val)}
-                    className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-card/75 hover:bg-[var(--hover-fill)] hover:text-white text-[var(--text-muted)] transition-all cursor-pointer"
+                    className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-[var(--ios-fill)] hover:bg-[var(--hover-fill)] hover:text-white text-[var(--text-muted)] transition-all cursor-pointer"
                   >
                     {l.label}
                   </button>
@@ -411,8 +448,29 @@ export function EditAudiobookScreen() {
         </div>
       </div>
 
-      {/* Opções de conversão: só para e-books que ainda vão ser convertidos (não para audiobooks prontos) */}
-      {isPendingConversion && (<>
+      {/* O que fazer (ações do BookStudio): as mesmas tags do card, e os metadados extras dos e-books */}
+      {isPendingConversion && !narrar && editFile && (
+        <div className="w-full flex flex-col gap-4 pt-2">
+          <h2 className="text-xl font-bold text-[var(--text-main)]">O que fazer</h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <StudioTags file={editFile} onUpdateFile={(patch) => updateFile(editFile.id, patch)} activeSettingSelector={activeSettingSelector} setActiveSettingSelector={setActiveSettingSelector} />
+          </div>
+          {editFile.kind !== 'audio' && (acaoEdit === 'metadata' || acaoEdit === 'translate' || acaoEdit === 'convert-ebook') && (
+            <div className="grid grid-cols-2 gap-4">
+              {([['series', 'Série', 'Nome da série'], ['seriesIndex', 'Número na série', 'Ex.: 2'], ['publisher', 'Editora', 'Editora'], ['isbn', 'ISBN', '978...']] as const).map(([campo, rotulo, ph]) => (
+                <div key={campo}>
+                  <label className="text-xs font-semibold text-[var(--text-muted)] block mb-1.5">{rotulo}</label>
+                  <input type="text" value={(extras as any)[campo] || ''} placeholder={ph} onChange={(e) => setExtra(campo, e.target.value)}
+                    className="w-full h-11 px-5 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-semibold shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all" />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Opções de conversão: só para e-books que ainda vão ser narrados (não para audiobooks prontos) */}
+      {narrar && (<>
       {/* OPÇÕES COMPLETAS DE SÍNTESE, VOZ & FORMATO */}
       <div className="w-full flex flex-col gap-5 pt-2">
         <h2 className="text-xl font-bold text-[var(--text-main)]">
@@ -436,7 +494,7 @@ export function EditAudiobookScreen() {
                   className={`p-3 px-4 rounded-3xl transition-all flex items-center justify-between cursor-pointer select-none ${
                             isSelected
                               ? 'bg-winblue/15 text-winblue'
-                              : 'bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)]'
+                              : 'bg-[var(--ios-fill)] text-[var(--text-main)] hover:bg-[var(--hover-fill)]'
                           }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0 pr-2">
@@ -471,7 +529,7 @@ export function EditAudiobookScreen() {
                   className={`p-4 rounded-3xl transition-all cursor-pointer flex items-start gap-3.5 ${
                     selected
                       ? 'bg-winblue/15 text-winblue'
-                      : 'bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)]'
+                      : 'bg-[var(--ios-fill)] text-[var(--text-main)] hover:bg-[var(--hover-fill)]'
                   }`}
                 >
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${selected ? 'bg-winblue/15 text-winblue' : 'bg-black/5 dark:bg-white/10 text-[var(--text-main)]'}`}>
@@ -494,7 +552,7 @@ export function EditAudiobookScreen() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div 
             onClick={() => setEditBookGenerateSyncText(prev => !prev)}
-            className="p-4 sm:p-5 rounded-3xl bg-card/75 flex items-center justify-between cursor-pointer transition-all"
+            className="p-4 sm:p-5 rounded-3xl bg-[var(--ios-fill)] flex items-center justify-between cursor-pointer transition-all"
           >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-winblue/10 text-winblue flex items-center justify-center shrink-0">
@@ -519,7 +577,7 @@ export function EditAudiobookScreen() {
                 setEditBookRequiresTranslation(prev => !prev);
               }
             }}
-            className={`p-4 sm:p-5 rounded-3xl bg-card/75 flex items-center justify-between transition-all ${
+            className={`p-4 sm:p-5 rounded-3xl bg-[var(--ios-fill)] flex items-center justify-between transition-all ${
                       canTranslate 
                         ? ' cursor-pointer' 
                         : 'opacity-50 cursor-not-allowed select-none'
@@ -553,6 +611,7 @@ export function EditAudiobookScreen() {
       </>)}
 
       {/* Texto do Audiobook / Arquivo (também editável em audiobooks já gerados) */}
+      {((!isPendingConversion && editingBook?.kind !== 'ebook') || narrar) && (
       <div className="w-full pt-2">
         <label className="text-xl font-bold text-[var(--text-main)] block mb-3">
           Texto da Obra / Transcrição
@@ -560,7 +619,7 @@ export function EditAudiobookScreen() {
         <div className="flex flex-wrap items-center gap-3">
           <div 
             title={editBookHasTranscript ? (editBookTranscriptFileName || 'Texto nos metadados') : 'Texto não anexado'}
-            className="h-9 px-4 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-xs font-medium text-winblue flex items-center max-w-[280px] md:max-w-md truncate select-all"
+            className="h-9 px-4 rounded-full bg-[var(--ios-fill)] backdrop-blur-3xl shadow-sm text-xs font-medium text-winblue flex items-center max-w-[280px] md:max-w-md truncate select-all"
           >
             <span className="truncate">
               {editBookHasTranscript ? (editBookTranscriptFileName || 'Texto nos metadados') : 'Nenhum texto anexado'}
@@ -592,7 +651,7 @@ export function EditAudiobookScreen() {
                   setEditBookTranscriptFileName(undefined);
                   showToast("Texto removido");
                 }}
-                data-hover-grow className="h-9 px-4 rounded-full bg-card/75 shadow-sm hover:bg-red-500/20 text-red-500 font-semibold text-xs transition-all shrink-0 flex items-center gap-1.5 cursor-pointer"
+                data-hover-grow className="h-9 px-4 rounded-full bg-[var(--ios-fill)] shadow-sm hover:bg-red-500/20 text-red-500 font-semibold text-xs transition-all shrink-0 flex items-center gap-1.5 cursor-pointer"
               >
                 <Trash2 size={14} />
                 <span>Remover texto</span>
@@ -601,7 +660,7 @@ export function EditAudiobookScreen() {
               <motion.button
                 type="button"
                 onClick={() => editBookTranscriptInputRef.current?.click()}
-                data-hover-grow className="h-9 px-4 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] font-semibold text-xs transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
+                data-hover-grow className="h-9 px-4 rounded-full bg-[var(--ios-fill)] backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] font-semibold text-xs transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <Upload size={14} />
                 <span>Alterar texto</span>
@@ -611,7 +670,7 @@ export function EditAudiobookScreen() {
             <motion.button
               type="button"
               onClick={() => editBookTranscriptInputRef.current?.click()}
-              data-hover-grow className="h-9 px-4 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] font-semibold text-xs transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
+              data-hover-grow className="h-9 px-4 rounded-full bg-[var(--ios-fill)] backdrop-blur-3xl shadow-sm text-[var(--text-main)] hover:bg-[var(--hover-fill)] font-semibold text-xs transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Upload size={14} />
               <span>Carregar texto</span>
@@ -619,6 +678,8 @@ export function EditAudiobookScreen() {
           )}
         </div>
       </div>
+
+      )}
 
       {/* Sinopse do Audiobook */}
       <div className="w-full pt-2">
@@ -631,7 +692,7 @@ export function EditAudiobookScreen() {
             onChange={(e) => setEditBookDescription(e.target.value.slice(0, 2000))}
             maxLength={2000}
             rows={8}
-            className="w-full h-[232px] p-5 pb-7 rounded-3xl bg-card/75 text-[var(--text-main)] text-sm leading-relaxed shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all resize-none custom-scrollbar"
+            className="w-full h-[232px] p-5 pb-7 rounded-3xl bg-[var(--ios-fill)] text-[var(--text-main)] text-sm leading-relaxed shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all resize-none custom-scrollbar"
             placeholder="Sinopse da obra"
           />
           <span className="absolute bottom-2.5 right-3.5 text-[10px] text-[var(--text-muted)] pointer-events-none select-none">
@@ -640,7 +701,7 @@ export function EditAudiobookScreen() {
         </div>
       </div>
 
-      {isPendingConversion && (<>
+      {narrar && (<>
       {/* Dicionário de Pronúncia Personalizada (Pronunciation Map) */}
       <div className="w-full pt-2">
         <div className="mb-4">
@@ -656,14 +717,14 @@ export function EditAudiobookScreen() {
               value={pronOrigInput}
               onChange={(e) => setPronOrigInput(e.target.value)}
               placeholder="Palavra ou termo no texto (ex: Nietzsche)"
-              className="flex-1 w-full h-10 px-4 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-medium shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all placeholder:text-[var(--text-muted)]/70"
+              className="flex-1 w-full h-10 px-4 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-medium shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all placeholder:text-[var(--text-muted)]/70"
             />
             <input
               type="text"
               value={pronRepInput}
               onChange={(e) => setPronRepInput(e.target.value)}
               placeholder="Pronúncia fonética para a IA (ex: Nitche)"
-              className="flex-1 w-full h-10 px-4 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-medium shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all placeholder:text-[var(--text-muted)]/70"
+              className="flex-1 w-full h-10 px-4 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-medium shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all placeholder:text-[var(--text-muted)]/70"
             />
             <motion.button
               type="button"
@@ -682,7 +743,7 @@ export function EditAudiobookScreen() {
                 setPronRepInput('');
                 showToast(`Regra adicionada: "${orig}" → "${rep}"`);
               }}
-              data-hover-grow className="w-full sm:w-auto h-10 px-5 rounded-full bg-card/75 backdrop-blur-3xl hover:bg-[var(--hover-fill)] text-[var(--text-main)] shadow-md flex items-center justify-center gap-1.5 text-xs font-bold transition-all shrink-0 cursor-pointer"
+              data-hover-grow className="w-full sm:w-auto h-10 px-5 rounded-full bg-[var(--ios-fill)] backdrop-blur-3xl hover:bg-[var(--hover-fill)] text-[var(--text-main)] shadow-md flex items-center justify-center gap-1.5 text-xs font-bold transition-all shrink-0 cursor-pointer"
             >
               <Plus size={14} />
               <span>Adicionar regra</span>
@@ -709,7 +770,7 @@ export function EditAudiobookScreen() {
                 {editBookPronunciationMap.map((item, idx) => (
                   <div
                     key={`${item.original}-${idx}`}
-                    className="h-8 pl-3.5 pr-2 rounded-full bg-card/75 flex items-center gap-2 text-xs font-semibold text-[var(--text-main)] shrink-0 shadow-xs"
+                    className="h-8 pl-3.5 pr-2 rounded-full bg-[var(--ios-fill)] flex items-center gap-2 text-xs font-semibold text-[var(--text-main)] shrink-0 shadow-xs"
                   >
                     <span>{item.original}</span>
                     <span className="text-[var(--text-muted)] font-normal">→</span>
@@ -733,6 +794,9 @@ export function EditAudiobookScreen() {
         </div>
       </div>
 
+      </>)}
+
+      {(narrar || editandoAudio) && (<>
       {/* Editar capítulos */}
       <div className="w-full pt-2">
         <div className="mb-4">
@@ -744,7 +808,7 @@ export function EditAudiobookScreen() {
           {editBookChapters.map((cap, i) => {
             const capContent = (cap.content || cap.snippet || '').trim();
             const wordCount = capContent ? capContent.split(/\s+/).length : 0;
-            const isLongChapter = wordCount > 6000 || capContent.length > 35000;
+            const isLongChapter = !editandoAudio && (wordCount > 6000 || capContent.length > 35000);
 
             return (
               <React.Fragment key={cap.id || `cap-${i}`}>
@@ -766,12 +830,27 @@ export function EditAudiobookScreen() {
                           return next;
                         });
                       }}
-                      className="h-10 px-4 rounded-full bg-card/75 text-[var(--text-main)] text-sm font-medium shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all flex-1"
+                      className="h-10 px-4 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] text-sm font-medium shadow-sm backdrop-blur-3xl focus:outline-none focus:bg-winblue/15 transition-all flex-1"
                       placeholder={`Capítulo ${i + 1}`}
                     />
                   </div>
                   <div className="flex items-center gap-2.5 ml-3 shrink-0">
+                    {/* Audiobook: duração e ouvir o começo do capítulo */}
+                    {editandoAudio && (<>
+                      <span className="text-xs text-[var(--text-muted)] tabular-nums">{tempo(cap.duration)}</span>
+                      {audioDaEdicao && (() => {
+                        const tocando = playingSnippet?.path === audioDaEdicao && (playingSnippet?.start || 0) === (cap.start || 0);
+                        return (
+                          <motion.button type="button" data-hover-grow onClick={(e) => { e.stopPropagation(); void toggleSnippet(audioDaEdicao, cap.start || 0); }}
+                            className="w-7 h-7 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] hover:bg-[var(--hover-fill)] transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 [&_svg]:text-inherit"
+                            title={tocando ? 'Parar o trecho' : 'Ouvir o começo do capítulo'}>
+                            {tocando ? <Pause size={12} /> : <Play size={12} className="translate-x-[1px]" />}
+                          </motion.button>
+                        );
+                      })()}
+                    </>)}
                     {/* Ícone de texto para pré-visualização de trecho do capítulo */}
+                    {!editandoAudio && (
                     <motion.button data-popup-trigger
                       type="button"
                       animate={previewChapterAnchor && (previewChapter?.id ? previewChapter.id === cap.id : previewChapter?.title === cap.title) ? { scale: 1.22, opacity: 0, pointerEvents: 'none' } : { scale: 1, opacity: 1, pointerEvents: 'auto' }}
@@ -781,11 +860,12 @@ export function EditAudiobookScreen() {
                         setPreviewChapterAnchor(e.currentTarget);
                         setPreviewChapter(cap);
                       }}
-                      className="w-7 h-7 rounded-full bg-card/75 text-[var(--text-main)] hover:text-white hover:bg-[var(--hover-fill)] transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 [&_svg]:text-inherit"
+                      className="w-7 h-7 rounded-full bg-[var(--ios-fill)] text-[var(--text-main)] hover:text-white hover:bg-[var(--hover-fill)] transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 [&_svg]:text-inherit"
                       title="Ler trecho do capítulo"
                     >
                       <FileText size={13} />
                     </motion.button>
+                    )}
 
                     {/* Excluir marcação de capítulo (une conteúdo ao capítulo anterior) - Oculto se for o único capítulo */}
                     {editBookChapters.length > 1 && (
@@ -795,7 +875,7 @@ export function EditAudiobookScreen() {
                           e.stopPropagation();
                           setConfirmRemoveChapter({ index: i, anchor: e.currentTarget });
                         }}
-                        className="w-7 h-7 rounded-full bg-card/75 shadow-sm flex items-center justify-center text-red-500 hover:bg-red-500/15 transition-all cursor-pointer shrink-0"
+                        className="w-7 h-7 rounded-full bg-[var(--ios-fill)] shadow-sm flex items-center justify-center text-red-500 hover:bg-red-500/15 transition-all cursor-pointer shrink-0"
                         title="Excluir marcação de capítulo (unir ao anterior)"
                       >
                         <Trash2 size={13} />
@@ -835,11 +915,13 @@ export function EditAudiobookScreen() {
             return (
               <AnchoredPopup key="confirm-remove-chapter" anchor={anchor} width={300} estimatedHeight={170} onClose={close}>
                 <ConfirmPanel
-                  title="Excluir a marcação?"
-                  description={index > 0
+                  title={editandoAudio ? 'Excluir o capítulo?' : 'Excluir a marcação?'}
+                  description={editandoAudio
+                    ? (index > 0 ? `O áudio de "${cap.title}" passa a fazer parte do capítulo anterior. Nada do áudio é apagado.` : `O áudio de "${cap.title}" passa a fazer parte do capítulo seguinte. Nada do áudio é apagado.`)
+                    : index > 0
                     ? `O texto de "${cap.title}" passa a fazer parte do capítulo anterior. Nada do livro é apagado.`
                     : `O texto de "${cap.title}" passa a fazer parte do capítulo seguinte. Nada do livro é apagado.`}
-                  confirmLabel="Excluir marcação"
+                  confirmLabel={editandoAudio ? 'Excluir capítulo' : 'Excluir marcação'}
                   onConfirm={() => { close(); removerMarcacao(index); }}
                   onCancel={close}
                 />
@@ -893,6 +975,7 @@ export function EditAudiobookScreen() {
       </div>
       </>)}
     </motion.div>
+    </CoverPageTint>
     );
   })();
 }

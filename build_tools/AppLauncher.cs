@@ -3,13 +3,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 
-[assembly: AssemblyTitle("Audiobook Generator with AI")]
-[assembly: AssemblyDescription("AI-Powered Audiobook Generator Launcher")]
-[assembly: AssemblyCompany("Audiobook Generator")]
-[assembly: AssemblyProduct("Audiobook Generator with AI")]
+[assembly: AssemblyTitle("BookStudio")]
+[assembly: AssemblyDescription("BookStudio launcher")]
+[assembly: AssemblyCompany("BookStudio")]
+[assembly: AssemblyProduct("BookStudio")]
 [assembly: AssemblyCopyright("Copyright © 2026")]
-[assembly: AssemblyVersion("1.6.3.0")]
-[assembly: AssemblyFileVersion("1.6.3.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace AudiobookLauncher
 {
@@ -33,11 +33,12 @@ namespace AudiobookLauncher
             }
             else
             {
+                // Electron faltando (instalação incompleta): instala o que falta, com a janela visível, e abre
                 process.StartInfo.FileName = "cmd.exe";
-                process.StartInfo.Arguments = "/c npx electron electron-main.cjs";
+                process.StartInfo.Arguments = "/c title BookStudio & node scripts\\instalar.mjs && start \"\" node_modules\\electron\\dist\\electron.exe electron-main.cjs || pause";
             }
             process.StartInfo.WorkingDirectory = targetDir;
-            process.StartInfo.CreateNoWindow = true;
+            process.StartInfo.CreateNoWindow = File.Exists(electron);
             process.StartInfo.UseShellExecute = false;
             // Uma variável deixada por outro programa faria o Electron rodar como Node, sem abrir a janela
             process.StartInfo.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");

@@ -10,6 +10,7 @@ export const MAIN_MENUS: ScreenId[] = [
   'search',
   'converter',
   'history',
+  'explore',
   'other-apps',
   'help',
   'settings'

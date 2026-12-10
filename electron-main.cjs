@@ -35,11 +35,12 @@ function splashHtml(message, isError = false) {
         html,body{margin:0;height:100%;background:#000;color:#f5f5f7;font-family:"Segoe UI",-apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
         body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px}
         .icon{display:flex;align-items:baseline;gap:2px;font-size:56px;line-height:1;letter-spacing:-0.025em}
+        .icon span{font-family:-apple-system,BlinkMacSystemFont,"SF Pro","Inter","Segoe UI",Roboto,sans-serif;font-weight:900;letter-spacing:-0.02em}
         p{margin:0;font-size:14px;color:${isError ? '#ff6b6b' : '#a1a1aa'};max-width:460px;text-align:center;line-height:1.5}
         .dots::after{content:'';animation:d 1.2s steps(4,end) infinite}
         @keyframes d{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
     </style></head><body>
-        <div class="icon">${icon}<span>Generator</span></div>
+        <div class="icon">${icon}<span>Studio</span></div>
         <p class="${isError ? '' : 'dots'}">${safe}</p>
     </body></html>`;
 }
@@ -50,7 +51,7 @@ function showSplash(message, isError) {
 }
 
 // Servidor local (Express + Vite). Se cair com o app aberto, é reiniciado sozinho.
-// Já existe um Audiobook Generator rodando na porta padrão (aberto pelo navegador, por exemplo)?
+// Já existe um BookStudio rodando na porta padrão (aberto pelo navegador, por exemplo)?
 // Usar o mesmo servidor mantém o mesmo endereço e, com ele, os mesmos ajustes e histórico.
 function findRunningServer(port = 3000) {
     return new Promise((resolve) => {
@@ -86,6 +87,11 @@ async function startServer() {
     const onOutput = (data) => {
         const output = data.toString();
         serverLog = (serverLog + output).slice(-3000);
+        if (!serverUrl && /Instalando as bibliotecas/.test(output)) {
+            // Faltavam arquivos: o app se conserta sozinho, o que pode levar alguns minutos
+            clearTimeout(startTimer);
+            showSplash('Instalando o que falta para abrir. Isso pode levar alguns minutos');
+        }
         const match = output.match(/http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/);
         if (match && !serverUrl) {
             serverUrl = `http://localhost:${match[1]}`;
@@ -121,7 +127,7 @@ async function startServer() {
         const detalhe = /not recognized|não é reconhecido|ENOENT|command not found/i.test(serverLog)
             ? 'O Node.js não foi encontrado. Rode o instalador de novo.'
             : /Cannot find module|ERR_MODULE_NOT_FOUND/i.test(serverLog)
-                ? 'Faltam arquivos do app. Rode o instalador de novo (ele executa "npm install").'
+                ? 'Faltam arquivos do app e não foi possível instalá-los. Confira a internet e rode o instalador de novo.'
                 : `Não foi possível iniciar o servidor local (código ${code}).`;
         showSplash(detalhe, true);
     });
@@ -201,7 +207,7 @@ app.whenReady().then(() => {
         }
     });
 
-    showSplash('Iniciando o Audiobook Generator');
+    showSplash('Iniciando o BookStudio');
     startServer();
 });
 

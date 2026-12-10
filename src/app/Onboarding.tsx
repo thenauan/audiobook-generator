@@ -55,7 +55,7 @@ const PAGES: { id: PageId; name: string; title: string; subtitle: string; icon: 
   { id: 'interface', name: 'Interface', title: 'Interface', subtitle: 'Aparência do app. Tudo pode ser mudado depois em Ajustes.', icon: <Settings2 size={22} /> },
   { id: 'conversion', name: 'Conversão', title: 'Conversão', subtitle: 'Padrões dos novos audiobooks. Cada e-book ainda pode ter voz e formato próprios.', icon: <Sparkles size={22} /> },
   { id: 'text', name: 'Texto', title: 'Texto', subtitle: 'Texto sincronizado com o áudio, para ler enquanto ouve.', icon: <FileText size={22} /> },
-  { id: 'storage', name: 'Armazenamento e pastas', title: 'Armazenamento e pastas', subtitle: 'Onde os audiobooks convertidos ficam salvos no seu computador.', icon: <HardDrive size={22} /> },
+  { id: 'storage', name: 'Armazenamento e pastas', title: 'Armazenamento e pastas', subtitle: 'Onde os audiobooks biblioteca ficam salvos no seu computador.', icon: <HardDrive size={22} /> },
 ];
 
 const PAGE_MOTION = {
@@ -238,7 +238,7 @@ export function Onboarding() {
 
             <h1 className="mt-10 text-4xl md:text-5xl font-semibold tracking-tight text-[var(--text-main)]">Bem-vindo!</h1>
             <p className="mt-3 text-sm sm:text-base leading-relaxed text-[var(--text-muted)] max-w-md">
-              Transforme e-books e textos em audiobooks narrados por vozes neurais, com capítulos, tradução e texto sincronizado.
+              Crie audiobooks com vozes neurais, traduza e converta e-books, e gere o texto sincronizado dos seus audiobooks. Tudo num lugar só.
             </p>
 
             <div className="mt-9 w-full settings-list-row py-3 px-4 rounded-[32px] bg-card/60 backdrop-blur-xl flex items-center justify-between gap-4 text-left">

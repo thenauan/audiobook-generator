@@ -126,7 +126,7 @@ export function SettingsAboutScreen() {
             </div>
             <div className="flex flex-col">
               <AppTitle size={20} className="text-[var(--text-main)] py-0.5" />
-              <span className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">Conversor de e-books em audiobooks com vozes neurais</span>
+              <span className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">Estúdio de e-books em audiobooks com vozes neurais</span>
             </div>
           </div>
           <div className="h-8 px-4 rounded-full bg-winblue/15 text-winblue text-xs font-bold flex items-center justify-center">

@@ -6,6 +6,42 @@ All notable changes to **Audiobook Generator** — the free ebook to audiobook c
 
 ---
 
+## [2.0.0] — 2026-12-10
+
+**Audiobook Generator is now BookStudio**: audiobooks, e-book translation and conversion, and synced text in one app, with the same look and feel as the Audiobook Player.
+
+### Added
+- **Studio** (was Converter): drop e-books (EPUB, PDF, MOBI, AZW3, TXT, DOCX, FB2, RTF, ODT) or audiobooks (M4B, MP3, Opus, FLAC, WAV). The card's first tag chooses what to do, and the other tags change with the action and the file type:
+  - E-books: create an audiobook, translate, convert the format or edit the metadata (series, publisher, ISBN…).
+  - Audiobooks: convert the format (chapters, cover, metadata and synced text kept), create the synced text (audio and e-book, audio only or text only) or create an e-book from the audio.
+  - A badge on the cover says whether it is an e-book or an audiobook. Format tags never offer the format the file already has.
+- **E-book translation** with AI (Claude, GPT, Gemini, DeepSeek, Mistral, OpenRouter, Ollama) or free Google, keeping chapters and formatting. The estimated time and cost show in Conversion information, with a spending limit per book. Every passage is cached: pausing or retrying never pays twice.
+- **Settings › Translation and AI**: default language and engine, provider and model, API keys in the system vault, connection test, spending limit and AI transcription.
+- **Pause**: a card's ✕ pauses that job; Convert continues it.
+- **Library** (was Converted): tabs in the header for Books, Audiobooks, E-books and Texts, each opening the full list sorted by "Sort by" with the side index. Books shows each book once with its types on the cover; a book with several versions opens its own page, with a card per file.
+- **The book page** has buttons to generate the audiobook (when there is only an e-book), generate the synced text (when the audiobook has none) and edit the book's data in all its files at once.
+- **Explore**: free e-books and audiobooks (Project Gutenberg, LibriVox) to download into the Studio, and e-books and audiobooks for sale (Apple Books), with the Player's filter in the header.
+- "Always ask" for the default voice, format, translation language and translation engine.
+- Sort by conversion date (with the exact time) and by file size; the year options say they are the publication year.
+- Optional parts (AI transcription, AI translation, e-book tools) are installed the first time they are needed.
+- Help topics for the Studio, audiobooks you already have, translating and converting e-books, and Explore.
+- **Uninstaller** for Windows (also in Windows' Installed apps), macOS and Linux. It removes only the app; your books are kept.
+
+### Changed
+- New name and title: the app symbol with "Studio", in the Audiobook Player's lettering. Window, installer and shortcut are called BookStudio.
+- In the desktop app, files are read straight from disk (no copy, even for audio files of several GB). Everything made from a book goes in one folder per book.
+- The library item menu has "Use in the Studio" instead of "Generate text"; texts get the book's cover.
+- Edit book options shows only what applies to the file and the action; "Edit metadata" makes the card's pencil stand out.
+- The Studio's drop area moves in the app's colors (blue, green, red, yellow and black or white).
+
+### Fixed
+- The installer and the app could fail with a missing library or a locked folder (common inside OneDrive). They now check every library and repair the installation, and installer errors show the reason.
+- Chapters of some M4B files were read with the wrong times.
+- Square corners showed around covers on hover; edit fields were hard to see on the black background.
+
+### Transition
+- Same repository and automatic update. This version still ships the old launcher and installer names next to the new ones, so existing shortcuts keep working.
+
 ## [1.6.3] — 2026-11-13
 
 ### Added

@@ -42,7 +42,7 @@ export function AllTextsScreen() {
             className="h-11 px-6 rounded-full bg-winblue/20 hover:bg-winblue/30 text-winblue shadow-xl backdrop-blur-3xl font-semibold text-sm transition-all flex items-center gap-2.5 cursor-pointer [&_svg]:text-inherit"
           >
             <AiStarsIcon size={18} />
-            <span>Ir para o Conversor</span>
+            <span>Ir para o Estúdio</span>
           </motion.button>
         </div>
       ) : (

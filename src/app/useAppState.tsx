@@ -3,7 +3,7 @@
 // As telas leem este objeto com useApp() (app/AppContext.tsx).
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Download, Feather, Search, Settings as SettingsIcon, Upload, FileText, X, CheckCircle2, Clock, BookOpen, AlertTriangle, RefreshCw, AlertCircle, Trash2, Check, Sparkles, ArrowUpDown, RotateCcw, Code2, Power, Bell, LayoutList } from 'lucide-react';
+import { FolderOpen, ExternalLink, Download, Feather, Search, Settings as SettingsIcon, Upload, FileText, X, CheckCircle2, Clock, BookOpen, AlertTriangle, RefreshCw, AlertCircle, Trash2, Check, Sparkles, ArrowUpDown, RotateCcw, Code2, Power, Bell, LayoutList } from 'lucide-react';
 import { AiStarsIcon } from '../components/AppGlyph';
 import { ConfirmItemList, type ConfirmItem } from '../components/ConfirmItemList';
 import { RiVoiceAiLine, RiAiGenerateText } from 'react-icons/ri';
@@ -34,6 +34,12 @@ import { getSystemInfo, simularComputadorFraco, type SystemInfo } from '../lib/s
 import { toggleVoiceSample as toggleVoiceSampleLib } from '../lib/voiceSample';
 import { loadJSON, saveJSON, removeKey, isArray } from '../lib/storage';
 import { estimateConversion } from './estimates';
+import { ACCEPTED_EXT, NARRATABLE_EXT, kindOf, defaultAction, actionOf, AUDIO_EXT, TRANSCRIPTION_WARNING, studioTool, startJob, followJob } from '../studio/studio';
+import { LibraryFilterBar } from '../components/LibraryFilterBar';
+import { ExploreFilterButton } from '../components/ExploreFilterButton';
+import { exploreStore } from '../studio/explore';
+import { synopsisStore } from '../components/SynopsisSection';
+import { runStudioFile, pauseStudioFile, loadStudioInfo, isStudioRunning, type RunnerDeps } from '../studio/runner';
 import { VOICES, languageCode, voiceLang, effectiveVoice, voiceName } from '../data/voices';
 
 // Leitura/gravação de preferências sem risco: armazenamento cheio ou bloqueado não derruba o app
@@ -279,7 +285,7 @@ export function useAppState() {
   }, [activeScreenKey]);
 
   // Reprodução de Áudio de Prévia com Howler
-  const [playingSnippet, setPlayingSnippet] = useState<{ path: string; tempUrl: string } | null>(null);
+  const [playingSnippet, setPlayingSnippet] = useState<{ path: string; tempUrl: string; start?: number } | null>(null);
   const snippetHowlRef = useRef<Howl | null>(null);
 
   // Trecho de um audiobook: um só tocando por vez. O trecho é recortado pelo servidor (leva alguns segundos):
@@ -298,20 +304,20 @@ export function useAppState() {
     snippetCurrentRef.current = null;
     setPlayingSnippet(null);
   };
-  const toggleSnippet = async (path: string) => {
-    const atual = snippetCurrentRef.current;
+  const toggleSnippet = async (path: string, start?: number) => {
+    const atual = snippetCurrentRef.current as { path: string; start?: number } | null;
     stopSnippet();
-    if (atual && atual.path === path) return; // era este trecho (tocando ou carregando): só para
+    if (atual && atual.path === path && (atual.start || 0) === (start || 0)) return; // era este trecho (tocando ou carregando): só para
     const token = snippetTokenRef.current;
-    snippetCurrentRef.current = { path };
-    setPlayingSnippet({ path, tempUrl: '' });
+    snippetCurrentRef.current = { path, start } as any;
+    setPlayingSnippet({ path, tempUrl: '', start });
     try {
-      const res = await fetch('/api/snippet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
+      const res = await fetch('/api/snippet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, start }) });
       const data = await res.json().catch(() => ({}));
       if (token !== snippetTokenRef.current) { deleteSnippetFile(data.url); return; } // cancelado enquanto carregava
       if (!res.ok || !data.url) throw new Error(data.error || 'trecho indisponível');
-      snippetCurrentRef.current = { path, tempUrl: data.url };
-      setPlayingSnippet({ path, tempUrl: data.url });
+      snippetCurrentRef.current = { path, tempUrl: data.url, start } as any;
+      setPlayingSnippet({ path, tempUrl: data.url, start });
       const sound = new Howl({
         src: [data.url],
         html5: true,
@@ -459,7 +465,7 @@ export function useAppState() {
       if (res.ok && data.path) { applyOutputFolder(data.path); return; }
       if (res.ok && data.cancelled) return;
     } catch { /* servidor indisponível */ }
-    showToast('Não foi possível abrir o seletor de pastas. Verifique se o app está aberto pelo atalho do Audiobook Generator.');
+    showToast('Não foi possível abrir o seletor de pastas. Verifique se o app está aberto pelo atalho do BookStudio.');
   };
 
   const handleClearCache = async () => {
@@ -478,9 +484,9 @@ export function useAppState() {
   };
 
   const [defaultVoice, setDefaultVoice] = useState(() => {
-    // A voz é escolhida em cada e-book; "perguntar" (versões antigas) vira a voz padrão
+    // "Perguntar sempre" (ask): cada card começa sem voz e o Estúdio pede a escolha antes de começar
     const saved = safeGet('app_default_voice');
-    return saved && saved !== 'ask' ? saved : 'pt-BR-AntonioNeural';
+    return saved || 'pt-BR-AntonioNeural';
   });
 
   useEffect(() => {
@@ -495,7 +501,7 @@ export function useAppState() {
       if (saved === 'single') saved = 'm4b';
       safeSet('default_format_m4b_v1', 'true');
     }
-    return isAudioFormat(saved) ? saved : 'm4b';
+    return saved === 'ask' ? 'ask' : isAudioFormat(saved) ? saved : 'm4b';
   });
 
   // Qualidade do áudio gerado (taxa de bits dos formatos com compressão)
@@ -539,7 +545,7 @@ export function useAppState() {
       setHistory(prev => prev.filter(h => h.status !== 'error'));
       return;
     }
-    saveJSON('audiobook_history', history, () => showToast('O armazenamento do app está cheio: capas antigas de Convertidos foram trocadas pela capa genérica.'));
+    saveJSON('audiobook_history', history, () => showToast('O armazenamento do app está cheio: capas antigas da Biblioteca foram trocadas pela capa genérica.'));
   }, [history]);
 
   const [generatedTexts, setGeneratedTexts] = useState<GeneratedTextItem[]>(() => {
@@ -675,8 +681,8 @@ export function useAppState() {
 
   // Pesquisas Recentes
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return DEFAULT_RECENT_SEARCHES;
-    return loadJSON<string[]>('recent_searches', DEFAULT_RECENT_SEARCHES, isArray).filter(x => typeof x === 'string');
+    if (typeof window === 'undefined') return [];
+    return loadJSON<string[]>('recent_searches', [], isArray).filter(x => typeof x === 'string');
   });
 
   const [showDeleteSearchHistoryConfirm, setShowDeleteSearchHistoryConfirm] = useState<boolean>(false);
@@ -804,6 +810,17 @@ export function useAppState() {
   }, [syncTextDestination]);
 
   // Separação do texto sincronizado (frases, palavras ou as duas)
+  // Tradução de e-books (Ajustes › Tradução e IA): motor, provedor, modelo, limite de gasto e idioma de destino
+  const [trEngine, setTrEngine] = useState<'google' | 'llm' | 'ask'>(() => { const v = safeGet('studio_tr_engine'); return v === 'llm' || v === 'ask' ? v : 'google'; });
+  const [trProvider, setTrProvider] = useState<string>(() => safeGet('studio_tr_provider') || 'gemini');
+  const [trModel, setTrModel] = useState<string>(() => safeGet('studio_tr_model') || 'gemini/gemini-3.8-flash');
+  const [trMaxCost, setTrMaxCost] = useState<number>(() => Number(safeGet('studio_tr_max_cost') || 5));
+  const [trTarget, setTrTarget] = useState<string>(() => safeGet('studio_tr_target') || 'pt-BR');
+  useEffect(() => {
+    safeSet('studio_tr_engine', trEngine); safeSet('studio_tr_provider', trProvider); safeSet('studio_tr_model', trModel);
+    safeSet('studio_tr_max_cost', String(trMaxCost)); safeSet('studio_tr_target', trTarget);
+  }, [trEngine, trProvider, trModel, trMaxCost, trTarget]);
+
   const [syncTextGranularity, setSyncTextGranularity] = useState<SyncTextGranularity>(() => {
     const saved = safeGet('sync_text_granularity');
     // "Frases" era gravado sozinho quando era o padrão: passa uma vez para o padrão novo (frases e palavras)
@@ -931,10 +948,14 @@ export function useAppState() {
     const labels: Record<SortOption, string> = {
       'name-asc': t.sortNameAsc || 'Título (A-Z)',
       'name-desc': t.sortNameDesc || 'Título (Z-A)',
-      'year-desc': t.sortYearDesc || 'Mais recentes (Ano)',
-      'year-asc': t.sortYearAsc || 'Mais antigos (Ano)',
+      'year-desc': 'Publicação: mais recentes',
+      'year-asc': 'Publicação: mais antigos',
       'duration-desc': t.sortDurationDesc || 'Maior duração',
       'duration-asc': t.sortDurationAsc || 'Menor duração',
+      'added-desc': 'Convertidos por último',
+      'added-asc': 'Convertidos primeiro',
+      'size-desc': 'Maior arquivo',
+      'size-asc': 'Menor arquivo',
     };
     showToast(`${t.sortBy || 'Ordenar por'}: ${labels[id]}`);
     if (sortMenuTimeoutRef.current) clearTimeout(sortMenuTimeoutRef.current);
@@ -996,10 +1017,50 @@ export function useAppState() {
   }
 
   // Grupos Dinâmicos de Audiobooks (por Título, Ano ou Duração)
+  // Biblioteca: a aba escolhida (Obras, Audiobooks, E-books, Textos) decide o que aparece, já organizado pelo
+  // "Ordenar por" e com a barra lateral de letras, anos...
+  const [libraryFilter, setLibraryFilterState] = useState<'works' | 'audiobooks' | 'ebooks' | 'texts'>(() => (safeGet('library_filter') as any) || 'works');
+  const setLibraryFilter = (f: 'works' | 'audiobooks' | 'ebooks' | 'texts') => { setLibraryFilterState(f); safeSet('library_filter', f); };
+  /** Mostra um item na Biblioteca: abre a aba dele, rola até o card e o destaca por um instante */
+  const revealInLibrary = (cardId: string, aba: 'works' | 'audiobooks' | 'ebooks' | 'texts') => {
+    setLibraryFilter(aba);
+    navigateTo('history');
+    const ate = Date.now() + 3000;
+    const procurar = () => {
+      const el = document.querySelector(`[data-card-id="${CSS.escape(cardId)}"]`) as HTMLElement | null;
+      if (!el) { if (Date.now() < ate) window.setTimeout(procurar, 80); return; }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.removeAttribute('data-revealed');
+      void el.offsetWidth;
+      el.setAttribute('data-revealed', 'true');
+      window.setTimeout(() => el.removeAttribute('data-revealed'), 2400);
+    };
+    window.setTimeout(procurar, 120);
+  };
+  /** Chave da obra: o mesmo título (sem o que vem entre parênteses no fim) e o mesmo autor */
+  const chaveDaObra = (h: { title: string; author?: string }) => `${(h.title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s*\([^)]*\)\s*$/, '').replace(/[^a-z0-9]+/g, ' ').trim()}|${(h.author || '').toLowerCase().trim()}`;
+  const libraryWorks = useMemo(() => {
+    const chave = chaveDaObra;
+    const mapa = new Map<string, HistoryItem[]>();
+    for (const h of history) { const k = chave(h); mapa.set(k, [...(mapa.get(k) || []), h]); }
+    return [...mapa.entries()].map(([key, items]) => ({ key, items }));
+  }, [history]);
+  const libraryList = useMemo<HistoryItem[]>(() => {
+    if (libraryFilter === 'audiobooks') return history.filter(h => !h.kind || h.kind === 'audiobook');
+    if (libraryFilter === 'ebooks') return history.filter(h => h.kind === 'ebook');
+    if (libraryFilter === 'texts') return [
+      ...history.filter(h => h.kind === 'sync'),
+      ...generatedTexts.map(tx => ({ id: `text:${tx.id}`, title: tx.title, author: tx.author || '', genre: tx.genre, date: tx.date, status: 'success' as const, cover: tx.cover, kind: 'sync' as const })),
+    ];
+    // Obras: um item por livro (o primeiro de cada obra), com as versões contadas
+    return libraryWorks.map(w => ({ ...w.items[0], id: `work:${w.key}`, workKey: w.key, workCount: w.items.length, cover: w.items.find(i => i.customCover || i.cover)?.customCover || w.items.find(i => i.cover)?.cover }));
+  }, [history, generatedTexts, libraryFilter, libraryWorks]);
+
   const audiobooksNavGroups = useMemo<NavGroupItem<HistoryItem>[]>(() => {
+    const audioHist = libraryList;
     if (sortBy === 'name-asc' || sortBy === 'name-desc') {
       const groupMap = new Map<string, { id: string; key: string; items: HistoryItem[] }>();
-      history.forEach(book => {
+      audioHist.forEach(book => {
         const { id, key } = getAlphabetGroupKey(book.title);
         if (!groupMap.has(key)) {
           groupMap.set(key, { id, key, items: [] });
@@ -1031,7 +1092,7 @@ export function useAppState() {
       const map = new Map<string, { decadeNum: number; items: HistoryItem[] }>();
       const unspecKey = t.yearUnspecified || 'Ano não especificado';
 
-      history.forEach(book => {
+      audioHist.forEach(book => {
         const num = getHistoryItemYear(book);
         let key: string;
         let decadeNum: number;
@@ -1089,7 +1150,7 @@ export function useAppState() {
       const groups: NavGroupItem<HistoryItem>[] = [];
 
       orderedCategories.forEach(cat => {
-        const groupItems = history.filter(b => {
+        const groupItems = audioHist.filter(b => {
           const d = getHistoryItemDurationSeconds(b);
           return d >= cat.min && d < cat.max;
         }).sort((a, b) => {
@@ -1111,8 +1172,45 @@ export function useAppState() {
       return groups;
     }
 
+    // Data da conversão (com a hora, na ordem exata): grupos por mês
+    if (sortBy === 'added-desc' || sortBy === 'added-asc') {
+      const quando = (h: HistoryItem) => h.createdAt || Date.parse(h.date) || 0;
+      const ordenados = [...audioHist].sort((a, b) => sortBy === 'added-desc' ? quando(b) - quando(a) : quando(a) - quando(b));
+      const groups: NavGroupItem<HistoryItem>[] = [];
+      for (const item of ordenados) {
+        const t0 = quando(item);
+        const d = t0 ? new Date(t0) : null;
+        const id = d ? `added-${d.getFullYear()}-${d.getMonth()}` : 'added-none';
+        const title = d ? d.toLocaleDateString(interfaceLang, { month: 'long', year: 'numeric' }) : 'Data desconhecida';
+        const navLabel = d ? d.toLocaleDateString(interfaceLang, { month: 'short' }).replace('.', '') : '?';
+        const g = groups.find(x => x.id === id);
+        if (g) g.items.push(item); else groups.push({ id, title: title[0].toUpperCase() + title.slice(1), navLabel, items: [item] });
+      }
+      return groups;
+    }
+
+    // Tamanho do arquivo: grupos por faixa
+    if (sortBy === 'size-desc' || sortBy === 'size-asc') {
+      const mb = (h: HistoryItem) => {
+        const m = String(h.size || h.sizeStr || '').replace(',', '.').match(/([\d.]+)\s*(KB|MB|GB)/i);
+        if (!m) return -1;
+        const v = parseFloat(m[1]);
+        return m[2].toUpperCase() === 'GB' ? v * 1024 : m[2].toUpperCase() === 'KB' ? v / 1024 : v;
+      };
+      const faixas = [
+        { id: 'size-small', navLabel: '< 50 MB', min: 0, max: 50 }, { id: 'size-mid', navLabel: '50-200', min: 50, max: 200 },
+        { id: 'size-big', navLabel: '200-500', min: 200, max: 500 }, { id: 'size-huge', navLabel: '> 500 MB', min: 500, max: Infinity },
+        { id: 'size-none', navLabel: '?', min: -Infinity, max: 0 },
+      ];
+      const ordem = sortBy === 'size-desc' ? [...faixas.slice(0, 4)].reverse().concat(faixas[4]) : faixas;
+      return ordem.map(f => ({
+        id: f.id, title: f.id === 'size-none' ? 'Tamanho desconhecido' : f.navLabel.includes('MB') ? f.navLabel : `${f.navLabel} MB`, navLabel: f.navLabel,
+        items: audioHist.filter(h => { const v = mb(h); return v >= f.min && v < f.max; }).sort((a, b) => sortBy === 'size-desc' ? mb(b) - mb(a) : mb(a) - mb(b)),
+      })).filter(g => g.items.length > 0);
+    }
+
     return [];
-  }, [history, sortBy, t.yearUnspecified]);
+  }, [libraryList, sortBy, t.yearUnspecified, interfaceLang]);
 
   // Grupos Dinâmicos de Textos Gerados (por Título, Ano ou Quantidade de Palavras)
   const textsNavGroups = useMemo<NavGroupItem<GeneratedTextItem>[]>(() => {
@@ -1233,7 +1331,7 @@ export function useAppState() {
 
   // Sincroniza o primeiro grupo ativo quando a tela abre ou os grupos mudam
   useEffect(() => {
-    if (currentScreen === 'history-audiobooks' && audiobooksNavGroups.length > 0) {
+    if ((currentScreen === 'history-audiobooks' || currentScreen === 'history') && audiobooksNavGroups.length > 0) {
       if (!audiobooksNavGroups.some(g => g.id === activeNavGroupId)) {
         setActiveNavGroupId(audiobooksNavGroups[0].id);
       }
@@ -1246,11 +1344,12 @@ export function useAppState() {
 
   // Scroll Spy: detecta a seção ativa conforme a rolagem do container principal
   useEffect(() => {
-    if (currentScreen !== 'history-audiobooks' && currentScreen !== 'history-texts') return;
+    // A Biblioteca (todas as abas) usa a mesma lista agrupada de "Ver todos"
+    if (currentScreen !== 'history-audiobooks' && currentScreen !== 'history-texts' && currentScreen !== 'history') return;
     const container = mainScrollRef.current;
     if (!container) return;
 
-    const currentGroups = currentScreen === 'history-audiobooks' ? audiobooksNavGroups : textsNavGroups;
+    const currentGroups = currentScreen === 'history-texts' ? textsNavGroups : audiobooksNavGroups;
 
     const handleScroll = () => {
       if (isManualScrollingRef.current) return;
@@ -1259,7 +1358,7 @@ export function useAppState() {
       const containerRect = container.getBoundingClientRect();
       const triggerY = containerRect.top + 160;
 
-      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 30) {
+      if (container.scrollTop > 0 && container.scrollTop + container.clientHeight >= container.scrollHeight - 30) {
         setActiveNavGroupId(currentGroups[currentGroups.length - 1].id);
         return;
       }
@@ -1282,7 +1381,9 @@ export function useAppState() {
     };
 
     container.addEventListener('scroll', handleScroll, { passive: true });
-    return () => container.removeEventListener('scroll', handleScroll);
+    // Ao abrir a tela ou trocar de aba (sem rolagem): a letra em exibição, e não a da última vez
+    const aoAbrir = window.setTimeout(handleScroll, 450);
+    return () => { window.clearTimeout(aoAbrir); container.removeEventListener('scroll', handleScroll); };
   }, [currentScreen, audiobooksNavGroups, textsNavGroups]);
 
   // Scroll suave ao clicar em uma letra do Scrubber
@@ -1325,6 +1426,8 @@ export function useAppState() {
 
   // Estados e Referências para a Tela "Editar Audiobook" (Screenshots 2, 3 e 4)
   const [editingBook, setEditingBook] = useState<HistoryItem | null>(null);
+  /** "Editar dados da obra": os outros arquivos da obra, que recebem os mesmos dados ao salvar */
+  const [editingWorkIds, setEditingWorkIds] = useState<string[]>([]);
   const [editingFileId, setEditingFileId] = useState<string | null>(null);
   const [editBookTitle, setEditBookTitle] = useState('');
   const [editBookAuthor, setEditBookAuthor] = useState('');
@@ -1417,14 +1520,23 @@ export function useAppState() {
     navigateTo('edit-audiobook');
   };
 
+  const handleStartEditWork = (items: HistoryItem[]) => {
+    const base = items.find(i => !i.kind || i.kind === 'audiobook') || items.find(i => i.kind === 'ebook') || items[0];
+    if (!base) return;
+    // O que falta no arquivo principal vem dos outros
+    const de = <K extends keyof HistoryItem>(k: K) => base[k] || items.find(i => i[k])?.[k];
+    handleStartEditBook({ ...base, genre: de('genre') as string, subgenre: de('subgenre'), year: de('year'), description: de('description'), cover: de('cover'), customCover: de('customCover') });
+    setEditingWorkIds(items.filter(i => i.id !== base.id).map(i => i.id));
+  };
   const handleStartEditBook = (book: HistoryItem) => {
+    setEditingWorkIds([]);
     setEditingBook(book);
     setEditingFileId(null);
     setEditBookTitle(book.title || '');
     setEditBookAuthor(book.author || '');
     setEditBookCategory(book.genre || '');
     setEditBookSubgenre(book.subgenre || '');
-    setEditBookNarrator(book.narrator || 'Allex');
+    setEditBookNarrator(book.narrator || '');
     setEditBookLanguage(normalizeLanguageName(book.language));
     setEditBookYear(book.year || '');
     setEditBookVoice(book.narrator || selectedVoice);
@@ -1437,13 +1549,7 @@ export function useAppState() {
     setEditBookChapters(
       book.chapters && book.chapters.length > 0
         ? book.chapters.map(c => ({ ...c }))
-        : [
-            { id: 'c-1', title: 'Cap. 1 - Do Título', duration: '3:45' },
-            { id: 'c-2', title: 'Cap. 2 - Do Livro', duration: '4:10' },
-            { id: 'c-3', title: 'Cap. 3 - A Prima Justina', duration: '5:20' },
-            { id: 'c-4', title: 'Cap. 4 - Um Dever Cívico', duration: '6:15' },
-            { id: 'c-5', title: 'Cap. 5 - O Agregado', duration: '7:05' }
-          ]
+        : []
     );
     setEditBookHasTranscript(Boolean(book.hasTranscript));
     setEditBookTranscriptFileName(book.transcriptFileName || (book.hasTranscript ? `${book.title}.epub` : undefined));
@@ -1455,6 +1561,11 @@ export function useAppState() {
     }
     setActiveBookMenu(null);
     navigateTo('edit-audiobook');
+    if (book.path && (!book.kind || book.kind === 'audiobook')) {
+      studioTool<any>('audio_info', { audio: book.path }).then(r => {
+        if (r?.ok && r.chapters?.length) setEditBookChapters((r.chapters || []).map((c: any, i: number) => ({ id: `cap-${i + 1}`, title: c.title || `Capítulo ${i + 1}`, start: Number(c.start) || 0, end: Number(c.end) || 0, duration: Math.max(0, (c.end || 0) - (c.start || 0)) })));
+      }).catch(() => undefined);
+    }
     // Confere no próprio arquivo se ele tem texto sincronizado (o registro pode estar desatualizado)
     if (book.path) {
       fetch('/api/sync-text-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: book.path }) })
@@ -1519,6 +1630,8 @@ export function useAppState() {
 
     if (!editingBook) return;
 
+    const outros = history.filter(h => editingWorkIds.includes(h.id));
+    const capaNova = editBookCover || getGenericBookCover(newTitle, newAuthor, editCoverColor);
     const updatedBook: HistoryItem = {
       ...editingBook,
       title: newTitle,
@@ -1529,42 +1642,65 @@ export function useAppState() {
       language: normalizeLanguageName(editBookLanguage),
       year: editBookYear.trim(),
       description: editBookDescription,
-      cover: editBookCover || getGenericBookCover(newTitle, newAuthor, editCoverColor),
+      cover: capaNova,
       customCover: editBookCover,
       coverColor: editCoverColor,
-      chapters: safeChapters,
+      chapters: editBookChapters,
       hasTranscript: editBookHasTranscript,
       transcriptFileName: editBookTranscriptFileName,
       pronunciationMap: editBookPronunciationMap,
     };
+    // Os outros arquivos da obra: só os dados do livro (narrador, idioma, capítulos e texto são de cada arquivo). O que
+    // vem entre parênteses no fim do título, como o idioma de uma tradução, fica
+    const outrosNovos = outros.map((h): HistoryItem => ({
+      ...h,
+      title: newTitle + (/\s*\([^)]*\)\s*$/.exec(h.title || '')?.[0].trimEnd() || ''),
+      author: newAuthor, genre: updatedBook.genre, subgenre: updatedBook.subgenre, year: updatedBook.year,
+      description: updatedBook.description, cover: capaNova, customCover: editBookCover, coverColor: editCoverColor,
+    }));
 
-    // Injeção de metadados no arquivo físico se houver caminho
-    if (editingBook.path) {
-      try {
-        showToast("Gravando metadados no arquivo...");
-        await fetch('/api/save-audiobook-metadata', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filePath: editingBook.path,
-            title: newTitle,
-            author: newAuthor,
-            genre: editBookCategory.trim(),
-            subgenre: editBookSubgenre.trim(),
-            narrator: editBookNarrator.trim(),
-            language: normalizeLanguageName(editBookLanguage),
-            description: editBookDescription,
-            cover: editBookCover,
-            chapters: safeChapters
-          })
+    // Grava no arquivo: e-book pelo motor de e-books (EPUB direto; PDF pelo PyMuPDF; os outros pelo Calibre), audiobook
+    // pelas etiquetas do áudio. Devolve false quando não há o que gravar (texto ou item sem arquivo)
+    const gravar = async (h: HistoryItem, capitulos: ChapterItem[]): Promise<boolean> => {
+      if (!h.path || h.kind === 'sync') return false;
+      if (h.kind === 'ebook') {
+        const id = await startJob('ebook', {
+          acao: 'metadados', entrada: h.path, saida: h.path,
+          meta: { title: h.title, authors: [h.author], year: h.year || '', description: h.description || '',
+            subjects: [h.genre, h.subgenre].join(', ').split(/,\s*/).map(x => x.trim()).filter(Boolean) },
         });
+        const fim = await followJob(id, () => undefined);
+        if (fim.type !== 'done') throw new Error(fim.error || 'erro desconhecido');
+        return true;
+      }
+      const r = await fetch('/api/save-audiobook-metadata', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filePath: h.path, title: h.title, author: h.author, genre: h.genre, subgenre: h.subgenre, narrator: h.narrator || '',
+          language: h.language, year: h.year || '', description: h.description || '', cover: h.customCover, chapters: capitulos,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false || d.fileUpdated === false) throw new Error(d.error || d.message || `HTTP ${r.status}`);
+      return true;
+    };
+
+    let gravouNoArquivo = false;
+    let falhouNoArquivo = false;
+    if ([updatedBook, ...outrosNovos].some(h => h.path && h.kind !== 'sync')) showToast('Gravando os dados no arquivo...');
+    for (const h of [updatedBook, ...outrosNovos]) {
+      try {
+        if (await gravar(h, h === updatedBook ? editBookChapters : [])) gravouNoArquivo = true;
       } catch (err) {
-        console.error("Erro salvando metadados no arquivo:", err);
+        showToast(`Não foi possível gravar no arquivo (${err instanceof Error ? err.message : err}). Os dados ficaram salvos só no app.`);
+        falhouNoArquivo = true;
       }
     }
 
+    const novos = new Map([updatedBook, ...outrosNovos].map(h => [h.id, h]));
     setHistory(prev => {
-      const next = prev.map(item => item.id === editingBook.id ? updatedBook : item);
+      const next = prev.map(item => novos.get(item.id) || item);
       try {
         safeSet('audiobook_history', JSON.stringify(next));
       } catch (e) {
@@ -1572,8 +1708,10 @@ export function useAppState() {
       }
       return next;
     });
+    // A página da obra continua aberta nela, mesmo com outro título ou autor
+    if (outros.length > 0) setOpenWorkKey(chaveDaObra(updatedBook));
 
-    showToast("Metadados injetados e salvos com sucesso!");
+    if (!falhouNoArquivo) showToast(gravouNoArquivo ? 'Dados gravados no arquivo e na Biblioteca.' : 'Dados salvos na Biblioteca (o arquivo não foi encontrado no computador).');
     navigateBack();
   };
 
@@ -1764,7 +1902,7 @@ export function useAppState() {
 
   // Exclui do computador (para a Lixeira) e avisa o resultado
   const deleteFromDisk = async (paths: string[], what: string) => {
-    if (paths.length === 0) { showToast(`${what} excluído de Convertidos.`); return; }
+    if (paths.length === 0) { showToast(`${what} excluído da Biblioteca.`); return; }
     try {
       const res = await fetch('/api/delete-files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths }) });
       const data = await res.json().catch(() => ({}));
@@ -1773,9 +1911,19 @@ export function useAppState() {
         ? `${what} excluído. Alguns arquivos foram mantidos por não serem do audiobook.`
         : `${what} excluído e enviado para a Lixeira.`);
     } catch (e) {
-      showToast(`${what} saiu de Convertidos, mas os arquivos não foram excluídos: ${e instanceof Error ? e.message : e}`);
+      showToast(`${what} saiu da Biblioteca, mas os arquivos não foram excluídos: ${e instanceof Error ? e.message : e}`);
     }
   };
+
+  // Vários itens de uma vez (ex.: todos os arquivos de uma obra)
+  const handleDeleteHistoryItems = (ids: string[]) => {
+    const set = new Set(ids);
+    const itens = history.filter(h => set.has(h.id));
+    setHistory(prev => prev.filter(h => !set.has(h.id)));
+    deleteFromDisk(itens.flatMap(filesOfBook), itens.length === 1 ? '1 item' : `${itens.length} itens`);
+  };
+  // Página da obra (Biblioteca › Obras): qual obra está aberta
+  const [openWorkKey, setOpenWorkKey] = useState<string>('');
 
   const handleDeleteHistoryItem = (id: string) => {
     const item = history.find(h => h.id === id);
@@ -1817,7 +1965,7 @@ export function useAppState() {
       });
     }
     exitConvertedSelection();
-    if (paths.length === 0) showToast(count === 1 ? '1 item excluído de Convertidos.' : `${count} itens excluídos de Convertidos.`);
+    if (paths.length === 0) showToast(count === 1 ? '1 item excluído da Biblioteca.' : `${count} itens excluídos da Biblioteca.`);
   };
   // Sair de Convertidos encerra a seleção
   useEffect(() => {
@@ -1888,7 +2036,8 @@ export function useAppState() {
                   subgenre: f.subgenre,
                   narrator: f.narrator || voiceName(effectiveVoice(f, defaultVoice)) || undefined,
                   language: normalizeLanguageName(f.language),
-                  date: new Date().toLocaleDateString(interfaceLang),
+                  date: new Date().toLocaleString(interfaceLang),
+                  createdAt: Date.now(),
                   status: 'success',
                   cover: bookCover,
                   coverColor: f.coverColor,
@@ -1911,10 +2060,10 @@ export function useAppState() {
                 showToast(faltando
                   ? `"${f.title}" concluído, mas não foi possível gravar no arquivo: ${faltando}.`
                   : data.syncTextError
-                    ? `"${f.title}" está pronto, mas o texto sincronizado falhou. Para tentar de novo, use "Gerar texto" em Convertidos.`
+                    ? `"${f.title}" está pronto, mas o texto sincronizado falhou. Para tentar de novo, use "Gerar texto" na Biblioteca.`
                     : data.syncText?.fallbackToLibrary
                     ? `"${f.title}" concluído! Este formato não guarda texto: ele foi salvo na biblioteca.`
-                    : `"${f.title}" concluído com sucesso e adicionado a Convertidos!`);
+                    : `"${f.title}" concluído com sucesso e adicionado à Biblioteca!`);
 
                 // Remove da lista para sumir ao concluir a conversão conforme solicitado pelo usuário
                 setTimeout(() => {
@@ -1964,11 +2113,10 @@ export function useAppState() {
   // Upload e Extração de Metadados
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const allFiles = event.target.files ? Array.from(event.target.files) : [];
-    const accepted = /\.(epub|pdf|mobi|azw|azw3|prc|txt)$/i;
-    const selectedFiles = allFiles.filter(f => accepted.test(f.name) && f.size > 0);
+    const selectedFiles = allFiles.filter(f => ACCEPTED_EXT.test(f.name) && f.size > 0);
     const rejected = allFiles.length - selectedFiles.length;
     if (rejected > 0) {
-      showToast(rejected === 1 ? 'Um arquivo foi ignorado: use Epub, Pdf, Mobi, Azw/Azw3 ou Txt.' : `${rejected} arquivos foram ignorados: use Epub, Pdf, Mobi, Azw/Azw3 ou Txt.`);
+      showToast(rejected === 1 ? 'Um arquivo foi ignorado: use e-books (EPUB, PDF, MOBI, AZW3, TXT, DOCX…) ou áudios (M4B, MP3, Opus, FLAC, WAV).' : `${rejected} arquivos foram ignorados: use e-books (EPUB, PDF, MOBI, AZW3, TXT, DOCX…) ou áudios (M4B, MP3, Opus, FLAC, WAV).`);
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (selectedFiles.length === 0) return;
@@ -2003,9 +2151,18 @@ export function useAppState() {
         fileObj: file,
         metadataStatus: 'loading',
         generateSyncText: generateSyncTextDefault,
-        coverColor: initialCoverColor
+        coverColor: initialCoverColor,
+        // BookStudio: o tipo do arquivo decide as ações (a primeira tag do card)
+        kind: kindOf(file.name) || 'ebook',
+        action: defaultAction(kindOf(file.name) || 'ebook', NARRATABLE_EXT.test(file.name)),
+        studio: AUDIO_EXT.test(file.name) ? { syncMode: 'ambos' } : { targetLang: trTarget === 'ask' ? undefined : trTarget, ebookFormat: 'epub' },
       };
       newFiles.push(newFile);
+      // Áudios e e-books que a narração não lê: os dados vêm dos motores do BookStudio
+      if (newFile.kind === 'audio' || !NARRATABLE_EXT.test(file.name)) {
+        loadStudioInfo(newFile, file, updateFile);
+        continue;
+      }
 
       const formData = new FormData();
       formData.append('file', file);
@@ -2127,6 +2284,41 @@ export function useAppState() {
 
     if (targetFiles.length === 0) return;
     if (targetFiles.some(f => f.metadataStatus === 'loading')) {
+      showToast('Espere terminar de carregar os dados dos arquivos para começar.');
+      return;
+    }
+    // "Perguntar sempre": o que não foi escolhido no card é pedido antes de começar
+    const faltando = targetFiles.find(f => {
+      const a = actionOf(f);
+      if (a === 'audiobook') return (defaultVoice === 'ask' && !f.voice) || (fileTypeOption === 'ask' && !f.fileType);
+      if (a === 'translate') return (trTarget === 'ask' && !f.studio?.targetLang) || (trEngine === 'ask' && !f.studio?.engine);
+      if (a === 'sync' && (f.studio?.syncMode || 'ambos') !== 'audio') return !f.studio?.pairedPath && !(f.studio?.pairedId && files.some(x => x.id === f.studio?.pairedId));
+      return false;
+    });
+    if (faltando) {
+      const a = actionOf(faltando);
+      if (a === 'sync') { showToast(`Carregue o e-book de "${faltando.title}" na tag "E-book" (ou use o modo "Só o áudio").`); return; }
+      const qual = a === 'audiobook' ? (defaultVoice === 'ask' && !faltando.voice ? 'a voz' : 'o formato') : (trTarget === 'ask' && !faltando.studio?.targetLang ? 'o idioma' : 'como traduzir');
+      showToast(`Escolha ${qual} de "${faltando.title}" na tag do card (está em "Perguntar sempre" nos Ajustes).`);
+      return;
+    }
+    // Ações do BookStudio (traduzir, converter, texto sincronizado...): cada card roda no seu motor
+    const studioFiles = targetFiles.filter(f => actionOf(f) !== 'audiobook' && !isStudioRunning(f.id));
+    if (studioFiles.length > 0) {
+      if (studioFiles.some(f => actionOf(f) === 'ebook-from-audio' || (actionOf(f) === 'sync' && f.studio?.syncMode === 'audio'))) showToast(TRANSCRIPTION_WARNING);
+      setPhase(2);
+      // Dois trabalhos por vez (no modo leve, um): os outros esperam na fila
+      const fila = [...studioFiles];
+      const proximo = async (): Promise<void> => { const f = fila.shift(); if (!f) return; await runStudioFile(f, studioDeps()); return proximo(); };
+      for (let i = 0; i < (liteMode ? 1 : 2); i++) void proximo();
+    }
+    const audiobookTargets = targetFiles.filter(f => actionOf(f) === 'audiobook');
+    if (audiobookTargets.length === 0) return;
+    handleStartAudiobooks(audiobookTargets);
+  };
+
+  const handleStartAudiobooks = (targetFiles: AppFile[]) => {
+    if (targetFiles.some(f => f.metadataStatus === 'loading')) {
       showToast('Espere terminar de carregar os metadados dos e-books para converter.');
       return;
     }
@@ -2245,7 +2437,7 @@ export function useAppState() {
       const motivo = `POST /api/process falhou sem resposta: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}.\nTeste do servidor (/api/health): ${vivo ? 'respondeu' : 'sem resposta'}.`;
       failAll(vivo
         ? 'A conexão com o serviço de conversão caiu durante o envio do livro. Tente de novo; se repetir, veja os detalhes.'
-        : 'O serviço local do app não está respondendo, então nada pode ser convertido. Feche esta janela e abra o Audiobook Generator de novo pelo atalho (ou pelo abrir_no_navegador.bat).',
+        : 'O serviço local do app não está respondendo, então nada pode ser convertido. Feche esta janela e abra o BookStudio de novo pelo atalho (ou pelo abrir_no_navegador.bat).',
         motivo);
     }
   };
@@ -2253,6 +2445,7 @@ export function useAppState() {
   const handleCancelProcessing = async () => {
     try {
       await fetch('/api/cancel', { method: 'POST' });
+      for (const f of files) if (isStudioRunning(f.id)) await pauseStudioFile(f.id, { update: updateFile });
       setPhase(1);
       // Só os que estavam convertendo voltam para a fila; os já concluídos ficam como estão
       setFiles(prev => prev.map(f => (f.status === 'success' ? f : { ...f, status: 'idle', progress: 0, errorMessage: undefined, errorDetails: undefined, failedPart: undefined, errorOutputs: undefined })));
@@ -2267,6 +2460,11 @@ export function useAppState() {
   };
 
   const handleRetryFile = (file: AppFile) => {
+    if (actionOf(file) !== 'audiobook') {
+      updateFile(file.id, { status: 'idle', errorMessage: undefined, errorDetails: undefined });
+      void runStudioFile({ ...file, status: 'idle' }, studioDeps());
+      return;
+    }
     setFiles(prev => prev.map(f => f.id === file.id ? { ...f, status: 'processing', progress: 0, errorMessage: undefined, errorDetails: undefined, failedPart: undefined, errorOutputs: undefined } : f));
     const retryVoice = effectiveVoice(file, defaultVoice);
     const effectiveFileType: AudioFormat = (file.fileType || (fileTypeOption === 'ask' ? 'm4b' : fileTypeOption)) as any;
@@ -2337,7 +2535,7 @@ export function useAppState() {
     setFiles([newFile]);
     setPhase(1);
     navigateTo('converter');
-    showToast(`"${title}" carregado no Conversor!`);
+    showToast(`"${title}" carregado no Estúdio!`);
   };
 
   // Pesquisa
@@ -2363,6 +2561,7 @@ export function useAppState() {
     const texts = generatedTexts.filter(t => 
       (t.title && t.title.toLowerCase().includes(q)) || 
       (t.content && t.content.toLowerCase().includes(q)) || 
+      (t.author && t.author.toLowerCase().includes(q)) || 
       (t.genre && t.genre.toLowerCase().includes(q))
     );
     return { books, texts, total: books.length + texts.length };
@@ -2396,7 +2595,15 @@ export function useAppState() {
     if (!devBackup) {
       setDevBackup({ files, history, generatedTexts });
     }
-    setHistory(DEFAULT_AUDIOBOOKS);
+    // Obras de teste com várias versões (audiobook, e-book e texto sincronizado), para ver a Biblioteca por obra e a
+    // página da obra
+    const agora = Date.now();
+    const versoes = (base: HistoryItem, i: number): HistoryItem[] => [
+      { ...base, id: `dev-ebook-${i}`, kind: 'ebook', ebookFormat: 'epub', path: `C:/BookStudio/${base.title}/${base.title}.epub`, files: [], size: '1.2 MB', duration: undefined, createdAt: agora - i * 3600_000, date: new Date(agora - i * 3600_000).toLocaleString(interfaceLang) },
+      { ...base, id: `dev-ebook-en-${i}`, kind: 'ebook', ebookFormat: 'epub', language: 'Inglês', path: `C:/BookStudio/${base.title}/${base.title} (en).epub`, files: [], size: '1.1 MB', duration: undefined, createdAt: agora - i * 3600_000 - 600_000, date: new Date(agora - i * 3600_000 - 600_000).toLocaleString(interfaceLang) },
+      { ...base, id: `dev-sync-${i}`, kind: 'sync', path: `C:/BookStudio/${base.title}/${base.title}.lrc`, files: [], size: '220 KB', duration: undefined, hasTranscript: true, createdAt: agora - i * 3600_000 - 1200_000, date: new Date(agora - i * 3600_000 - 1200_000).toLocaleString(interfaceLang) },
+    ];
+    setHistory([...DEFAULT_AUDIOBOOKS, ...DEFAULT_AUDIOBOOKS.slice(0, 3).flatMap((b, i) => versoes(b, i))]);
     const mockTexts: GeneratedTextItem[] = [
       {
         id: 'mock-dev-text-1',
@@ -2441,7 +2648,7 @@ export function useAppState() {
       setHistory([]);
       setGeneratedTexts([]);
       setSearchQuery('');
-      showToast('Modo Dev: Convertidos vazio ativado para teste de Zero-State.');
+      showToast('Modo Dev: Biblioteca vazia ativada para teste de Zero-State.');
     } else if (devBackup && (devBackup.history?.length > 0 || devBackup.generatedTexts?.length > 0)) {
       setHistory(devBackup.history || DEFAULT_AUDIOBOOKS);
       setGeneratedTexts(devBackup.generatedTexts || []);
@@ -2450,7 +2657,7 @@ export function useAppState() {
     } else {
       setHistory(DEFAULT_AUDIOBOOKS);
       setSearchQuery('');
-      showToast('Modo Dev: Convertidos restaurado com dados padrão.');
+      showToast('Modo Dev: Biblioteca restaurada com dados padrão.');
     }
   }, [devBackup, files, history, generatedTexts, showToast]);
 
@@ -2692,14 +2899,14 @@ export function useAppState() {
       onClick: handleInjectDevCollection,
     },
     {
-      title: 'Simular Convertidos vazio (Zero-State)',
+      title: 'Simular Biblioteca vazia (Zero-State)',
       desc: 'Limpa temporariamente o histórico para validar telas vazias, avisos e botões de atalho.',
       icon: <Trash2 size={16} className="text-amber-400 shrink-0" />,
       onClick: handleToggleDevZeroState,
     },
     {
       title: 'Simular Fila de Conversão em Andamento',
-      desc: 'Injeta 3 e-books e ativa o processamento animado com progresso e etapas no Conversor.',
+      desc: 'Injeta 3 e-books e ativa o processamento animado com progresso e etapas no Estúdio.',
       icon: <RefreshCw size={16} className="text-sky-400 shrink-0" />,
       onClick: handleSimulateConversionQueue,
     },
@@ -2786,8 +2993,14 @@ export function useAppState() {
       case 'settings-interface': return 'Interface';
       case 'settings-conversion': return 'Conversão de áudio';
       case 'settings-storage': return t.storageAndFolders;
+      case 'settings-ai': return 'Tradução e IA';
+      case 'explore': return 'Explorar';
+      case 'work': return libraryWorks.find(w => w.key === openWorkKey)?.items[0]?.title || 'Obra';
+      case 'explore-item': return exploreStore.getOpen()?.title || 'Explorar';
+      case 'explore-section': return exploreStore.getSection()?.title || 'Explorar';
+      case 'synopsis': return synopsisStore.get()?.title || 'Sinopse';
       case 'settings-about': return 'Sistema e sobre';
-      case 'edit-audiobook': return editingFileId ? 'Editar opções da obra' : 'Editar audiobook';
+      case 'edit-audiobook': return editingFileId ? 'Editar opções da obra' : editingWorkIds.length ? 'Editar dados da obra' : editingBook?.kind === 'ebook' ? 'Editar e-book' : 'Editar audiobook';
       case 'edit-text': return 'Editar texto';
       default: return t.appName;
     }
@@ -2808,6 +3021,12 @@ export function useAppState() {
         case 'settings-interface': return 'Interface';
         case 'settings-conversion': return 'Conversão de áudio';
         case 'settings-storage': return t.storageAndFolders;
+        case 'settings-ai': return 'Tradução e IA';
+        case 'explore': return 'Explorar';
+        case 'work': return 'Obra';
+        case 'explore-item': return exploreStore.getOpen()?.title || 'Explorar';
+        case 'explore-section': return exploreStore.getSection()?.title || 'Explorar';
+        case 'synopsis': return 'Sinopse';
         case 'settings-about': return 'Sistema e sobre';
         case 'edit-audiobook': return 'Editar audiobook';
         case 'edit-text': return 'Editar texto';
@@ -2875,7 +3094,37 @@ export function useAppState() {
           }
         },
       });
+    } else if (currentScreen === 'work') {
+      const obra = libraryWorks.find(w => w.key === openWorkKey);
+      const comArquivo = obra?.items.find(i => i.path);
+      if (comArquivo) {
+        actions.push({ id: 'work-folder', icon: <FolderOpen size={15} />, label: 'Abrir a pasta da obra', onClick: () => {
+          fetch('/api/open-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: comArquivo.path, isFile: true }) });
+          showToast('Abrindo a pasta da obra...');
+        } });
+      }
+      if (obra) {
+        actions.push({
+          id: 'work-delete', icon: <Trash2 size={15} />, label: 'Excluir todos os arquivos', tone: 'danger',
+          confirm: {
+            title: 'Excluir todos os arquivos?',
+            description: `As ${obra.items.length} versões de "${obra.items[0].title}" saem da Biblioteca e os arquivos vão para a Lixeira do computador.`,
+            confirmLabel: 'Excluir todos', icon: <Trash2 size={13} />,
+            onConfirm: () => { handleDeleteHistoryItems(obra.items.map(i => i.id)); goBack(); },
+          },
+        });
+      }
+    } else if (currentScreen === 'explore-item') {
+      const it = exploreStore.getOpen();
+      if (it?.url) actions.push({ id: 'explore-site', icon: <ExternalLink size={15} />, label: it.source === 'apple' ? 'Ver na Apple Books' : 'Abrir no site', onClick: () => window.open(it.url, '_blank') });
+    } else if (currentScreen === 'explore' || currentScreen === 'explore-section') {
+      // Explorar: o filtro das sugestões, como no Audiobook Player
+      actions.push({ id: 'explore-filter', icon: null as any, label: 'Filtrar', custom: <ExploreFilterButton />, onClick: () => undefined });
     } else if (currentScreen === 'history' || currentScreen === 'history-audiobooks' || currentScreen === 'history-texts') {
+      // Biblioteca: a barra de filtros fica à esquerda de "Ordenar por"
+      if (currentScreen === 'history' && !selectingConverted) {
+        actions.push({ id: 'library-filter', icon: null as any, label: 'Filtrar a Biblioteca', custom: <LibraryFilterBar />, onClick: () => undefined });
+      }
       if (selectingConverted) {
         // Seleção: Cancelar e Excluir (com confirmação nascendo do botão)
         const n = selectedConverted.length;
@@ -2894,7 +3143,7 @@ export function useAppState() {
           tone: 'danger', disabled: n === 0,
           confirm: {
             title: n === 1 ? 'Excluir 1 item?' : `Excluir ${n} itens?`,
-            description: 'Os itens saem de Convertidos e os arquivos de áudio e de texto vão para a Lixeira do computador.',
+            description: 'Os itens saem da Biblioteca e os arquivos de áudio e de texto vão para a Lixeira do computador.',
             content: <ConfirmItemList items={selectedItems} />,
             estimatedHeight: 150 + Math.min(selectedItems.length, 4) * 56,
             confirmLabel: 'Excluir',
@@ -2916,12 +3165,19 @@ export function useAppState() {
       }
       // Converter só aparece com pelo menos um e-book ainda não convertido
       if (pendingFiles.length > 0) {
+        // O nome segue as ações da fila: "Converter" (conversões), "Gerar" (texto sincronizado, e-book do áudio) ou os dois
+        const gera = (f: AppFile) => actionOf(f) === 'sync' || actionOf(f) === 'ebook-from-audio';
+        const temGerar = pendingFiles.some(gera);
+        const temConverter = pendingFiles.some(f => !gera(f));
+        const nome = temGerar && temConverter ? 'Converter e gerar' : temGerar ? 'Gerar' : 'Converter';
+        // Falta um arquivo que a ação precisa (o e-book do texto sincronizado com o livro): não dá para começar
+        const semPar = pendingFiles.find(f => actionOf(f) === 'sync' && (f.studio?.syncMode || 'ambos') !== 'audio' && !f.studio?.pairedPath && !(f.studio?.pairedId && files.some(x => x.id === f.studio?.pairedId)));
         actions.push({
-          id: 'convert', icon: <AiStarsIcon size={15} />, text: 'Converter',
-          label: lendoMetadados ? 'Carregando metadados do e-book…' : pendingFiles.length > 1 ? `Converter ${pendingFiles.length} e-books` : 'Converter e-book',
+          id: 'convert', icon: <AiStarsIcon size={15} />, text: nome,
+          label: lendoMetadados ? 'Carregando metadados do e-book…' : semPar ? `Carregue o e-book de "${semPar.title}" na tag "E-book"` : nome,
           tone: 'accent',
-          // Enquanto algum e-book ainda está sendo lido, não dá para converter
-          disabled: lendoMetadados,
+          // Enquanto algum arquivo ainda está sendo lido, ou falta o e-book de um texto sincronizado, não dá para começar
+          disabled: lendoMetadados || Boolean(semPar),
           onClick: () => handleStartConversion(),
         });
       }
@@ -2949,7 +3205,7 @@ export function useAppState() {
           exit={{ opacity: 0, scale: 0.25, x: 12, transition: { duration: 0.2, ease: "easeIn" } }}
           transition={{ type: "spring", stiffness: 550, damping: 25, mass: 0.45 }}
           className="relative flex items-center shrink-0 ml-auto"
-          title={`Adicionado a Convertidos: ${historyNotificationBadge.title}`}
+          title={`Adicionado a Biblioteca: ${historyNotificationBadge.title}`}
         >
           <div className="relative w-6 h-8 rounded-[5px] overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.3)] bg-black/20 shrink-0">
             <img src={historyNotificationBadge.coverUrl} alt={historyNotificationBadge.title} className="w-full h-full object-cover" />
@@ -2960,7 +3216,78 @@ export function useAppState() {
   );
   const showBack = historyStack.length > 0;
 
+  // ===== BookStudio =====
+  function updateFile(id: string, patch: Partial<AppFile>) {
+    setFiles(prev => prev.map(f => f.id === id ? { ...f, ...patch, studio: patch.studio ? { ...(f.studio || {}), ...patch.studio } : f.studio } : f));
+  }
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const studioDeps = (): RunnerDeps => ({
+    update: updateFile,
+    getFile: (id) => filesRef.current.find(f => f.id === id),
+    outputFolder: () => ensureOutputFolder(),
+    addToLibrary: (item) => setHistory(prev => prev.some(h => h.id === item.id) ? prev : [item, ...prev]),
+    removeFile: (id) => setFiles(prev => { const r = prev.filter(f => f.id !== id); if (r.length === 0) setPhase(0); return r; }),
+    showToast,
+    translation: () => ({ engine: trEngine, provider: trProvider, model: trModel, maxCost: trMaxCost, target: trTarget }),
+    syncDefaults: () => ({ destination: syncTextDestination, granularity: syncTextGranularity }),
+    interfaceLang,
+  });
+  const pauseStudio = (fileId: string) => pauseStudioFile(fileId, { update: updateFile })
+    .then(() => showToast('Pausado. Para continuar, toque em Converter: o que já foi feito fica guardado.'));
+
+  /** Põe no Estúdio um arquivo que já está no disco (da Biblioteca ou baixado em Explorar) */
+  const addPathToStudio = (diskPath: string, meta: Partial<AppFile> = {}) => {
+    const name = diskPath.split(/[\\/]/).pop() || 'arquivo';
+    const kind = kindOf(name);
+    if (!kind) { showToast('Este tipo de arquivo não pode ser usado no Estúdio.'); return; }
+    // E-book que a narração lê: carrega como um arquivo solto no Estúdio (texto, capítulos e capa), para poder virar audiobook
+    if (kind === 'ebook' && NARRATABLE_EXT.test(name) && (!meta.action || meta.action === 'audiobook')) {
+      void (async () => {
+        try {
+          const r = await fetch('/api/studio/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: diskPath }) });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+          const arquivo = new File([await r.blob()], name);
+          await handleFileUpload({ target: { files: [arquivo] } } as unknown as React.ChangeEvent<HTMLInputElement>);
+        } catch (e) {
+          showToast(`Não foi possível abrir o e-book (${e instanceof Error ? e.message : e}).`);
+        }
+      })();
+      return;
+    }
+    const id = Math.random().toString();
+    // Um e-book do disco não passa pela leitura da narração: no Estúdio ele começa em "Traduzir e-book"
+    // (as outras ações continuam na primeira tag); um áudio começa em "Converter formato"
+    const action = kind === 'audio' ? (meta.action && ['convert-audio', 'sync', 'ebook-from-audio'].includes(meta.action) ? meta.action : defaultAction('audio')) : (meta.action && meta.action !== 'audiobook' ? meta.action : 'translate');
+    const f: AppFile = {
+      id, filename: name, title: meta.title || name.replace(/\.[^/.]+$/, ''), author: meta.author || 'Desconhecido',
+      genre: meta.genre || '', subgenre: meta.subgenre || '', narrator: meta.narrator || '', language: meta.language || 'Português (Brasil)',
+      year: meta.year, cover: meta.cover, coverColor: meta.coverColor || getGenericCoverColor(undefined, name), description: meta.description,
+      status: 'idle', progress: 0, partsTotal: 1, partsDone: 0, generateSyncText: generateSyncTextDefault,
+      metadataStatus: meta.title ? 'loaded' : 'loading', metadataPartial: true, diskPath, kind, action,
+      studio: { ...(kind === 'audio' ? { audioFormat: 'm4b', syncMode: 'ambos' as const } : { targetLang: trTarget, ebookFormat: 'epub' }), ...(meta.studio || {}) },
+    };
+    setFiles(prev => [...prev, f]);
+    setPhase(p => (p === 0 ? 1 : p));
+    navigateTo('converter');
+    // Áudio: duração e capítulos vêm sempre do arquivo
+    if (!meta.title || kind === 'audio') {
+      void (async () => {
+        try {
+          if (kind === 'audio') {
+            const r = await studioTool<any>('audio_info', { audio: diskPath });
+            updateFile(id, { title: meta.title || r.title || f.title, author: meta.author || r.author || f.author, cover: meta.cover || r.cover || f.cover, metadataStatus: 'loaded',
+              chapters: (r.chapters || []).map((c: any, i: number) => ({ id: `cap-${i + 1}`, title: c.title || `Capítulo ${i + 1}`, start: Number(c.start) || 0, end: Number(c.end) || 0, duration: Math.max(0, (c.end || 0) - (c.start || 0)) })),
+              studio: { durationSec: r.duration, chapterCount: (r.chapters || []).length } });
+          } else updateFile(id, { metadataStatus: 'loaded' });
+        } catch { updateFile(id, { metadataStatus: 'loaded' }); }
+      })();
+    }
+  };
+
   return {
+    trEngine, setTrEngine, trProvider, setTrProvider, trModel, setTrModel, trMaxCost, setTrMaxCost, trTarget, setTrTarget,
+    pauseStudio, addPathToStudio, updateFile, libraryFilter, setLibraryFilter, libraryWorks, openWorkKey, setOpenWorkKey, handleDeleteHistoryItems, revealInLibrary,
     helpTopicId,
     openHelpTopic,
     audioQuality,
@@ -3174,6 +3501,7 @@ export function useAppState() {
     handlePronMouseMove,
     handleStartEditFile,
     handleStartEditBook,
+    handleStartEditWork,
     handleSaveBookEdits,
     handleCancelBookEdits,
     handleSplitLongChapter,

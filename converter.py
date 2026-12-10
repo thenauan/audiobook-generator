@@ -12,6 +12,8 @@ Fluxo de cada livro:
   6. Texto sincronizado (opcional) com o texto exato que foi narrado.
 """
 import asyncio
+import heapq
+import itertools
 import errno
 import hashlib
 import html
@@ -56,7 +58,7 @@ from book_structure import estruturar_livro, preparar_para_narracao, titulo_fala
 # Conexões de voz: começam em TTS_CONEXOES e se ajustam sozinhas entre TTS_MIN e TTS_MAX (_ControleConexoes).
 # Medido: 10 → 86-117x o tempo real; 12-16 → 210-265x; 20-24 → 155-190x (o serviço limita) — e o melhor
 # ponto muda com a rede e com a hora, por isso o ajuste automático em vez de um número fixo
-TTS_CONEXOES = 10
+TTS_CONEXOES = 16  # começa alto: o ajuste desce se o serviço reclamar (livros curtos nem dão tempo de subir)
 TTS_MIN, TTS_MAX = 3, 32  # modo leve: fixo em 4
 FFMPEG_PARALELO = max(1, min(4, (os.cpu_count() or 2) // 2))
 TAMANHO_BLOCO = 2500
@@ -459,25 +461,39 @@ class _ControleConexoes:
         self.em_uso = 0
         self.esperando = 0
         self._cond = asyncio.Condition()
+        # Fila por prioridade (capítulo, bloco): os capítulos terminam em ordem, e o volume de cada um é ajustado
+        # enquanto os seguintes ainda são narrados (antes todos terminavam juntos e o volume ficava todo para o fim)
+        self._fila = []
+        self._ordem = itertools.count()
+        self._chars = 0              # caracteres narrados na janela atual
+        self._ritmo_anterior = None  # caracteres por segundo da janela anterior
+        self._subiu = 0              # quantas conexões a última subida acrescentou (para voltar se o ritmo cair)
+        self._pausa_subida = 0       # janelas sem subir depois de achar o teto do serviço
         self._erros = 0
         self._tempos = []          # segundos por 1000 caracteres dos pedidos da janela
         self._referencia = None    # melhor tempo por 1000 caracteres visto (esquece devagar)
         self._ritmo = None         # média móvel do tempo por 1000 caracteres, para o tempo-limite
         self._inicio_janela = asyncio.get_running_loop().time()
 
-    async def entrar(self):
+    async def entrar(self, prioridade=(0, 0)):
         async with self._cond:
             self.esperando += 1
+            chave = (prioridade, next(self._ordem))
+            heapq.heappush(self._fila, chave)
             try:
-                await self._cond.wait_for(lambda: self.em_uso < self.limite)
+                await self._cond.wait_for(lambda: self.em_uso < self.limite and self._fila[0] == chave)
             finally:
                 self.esperando -= 1
+                self._fila.remove(chave)
+                heapq.heapify(self._fila)
             self.em_uso += 1
+            self._cond.notify_all()  # o próximo da fila também entra, se houver vaga
 
     async def sair(self, ok, segundos=0.0, caracteres=0):
         async with self._cond:
             self.em_uso -= 1
             if ok and caracteres:
+                self._chars += caracteres
                 por_mil = segundos * 1000 / max(100, caracteres)
                 self._tempos.append(por_mil)
                 self._ritmo = por_mil if self._ritmo is None else self._ritmo * 0.8 + por_mil * 0.2
@@ -500,16 +516,35 @@ class _ControleConexoes:
         antes = self.limite
         if self._erros and decorrido >= 3:
             self.limite = max(self.minimo, int(self.limite * 0.7))
+            self._subiu, self._pausa_subida, self._ritmo_anterior = 0, 3, None
         elif decorrido >= self.JANELA_S and len(self._tempos) >= 3:
+            # O que importa é o total narrado por segundo, não o tempo de cada pedido: com mais conexões cada pedido
+            # demora um pouco mais, mesmo quando o total sobe (o critério antigo, pelo tempo do pedido, derrubava as
+            # conexões à toa e elas ficavam em 8-10)
+            ritmo = self._chars / decorrido
             mediana = sorted(self._tempos)[len(self._tempos) // 2]
             self._referencia = mediana if self._referencia is None else min(self._referencia * 1.05, mediana)
-            if mediana > self._referencia * 1.6:
-                self.limite = max(self.minimo, self.limite - 1)
-            elif self.esperando > 0 and self.em_uso >= self.limite - 1:
-                self.limite = min(self.maximo, self.limite + 1)
+            if mediana > self._referencia * 4:  # o serviço está segurando os pedidos: alivia
+                self.limite = max(self.minimo, self.limite - max(1, self.limite // 4))
+                self._subiu, self._pausa_subida = 0, 2
+            elif self._subiu and self._ritmo_anterior and ritmo < self._ritmo_anterior * 0.9:
+                # a última subida não rendeu: volta um passo e fica nesse nível por um tempo
+                self.limite = max(self.minimo, self.limite - self._subiu)
+                self._subiu, self._pausa_subida = 0, 4
+            elif self._pausa_subida:
+                self._pausa_subida -= 1
+                self._subiu = 0
+            elif self.esperando > 0 and self.em_uso >= self.limite - 1 and self.limite < self.maximo:
+                # Sobe ~25% por janela boa (10 → 12 → 15 → 18 → 22 → 27 → 32 em ~50 s)
+                passo = min(self.maximo - self.limite, max(1, self.limite // 4))
+                self.limite += passo
+                self._subiu = passo
+            else:
+                self._subiu = 0
+            self._ritmo_anterior = ritmo
         else:
             return
-        self._erros, self._tempos, self._inicio_janela = 0, [], agora
+        self._erros, self._tempos, self._chars, self._inicio_janela = 0, [], 0, agora
         if self.limite != antes:
             emit({"type": "log", "message": f"Voz: {antes} → {self.limite} conexões"})
 
@@ -539,7 +574,7 @@ async def _mudar_narrando(fid, entra):
         _vagas.notify_all()
 
 
-async def sintetizar_bloco(texto, voz, destino, ao_concluir, com_palavras=False, fid=None):
+async def sintetizar_bloco(texto, voz, destino, ao_concluir, com_palavras=False, fid=None, prioridade=(0, 0)):
     """Gera o áudio de um bloco direto em disco, com o tempo de cada frase (do próprio serviço de voz) e,
     se pedido, de cada palavra. Usa o cache se já existir; tenta de novo se falhar."""
     if os.path.exists(destino) and os.path.getsize(destino) > 150:
@@ -548,13 +583,13 @@ async def sintetizar_bloco(texto, voz, destino, ao_concluir, com_palavras=False,
     if fid is not None:
         await _pegar_vaga(fid)
     try:
-        return await _sintetizar_com_conexao(texto, voz, destino, ao_concluir, com_palavras, fid)
+        return await _sintetizar_com_conexao(texto, voz, destino, ao_concluir, com_palavras, fid, prioridade)
     finally:
         if fid is not None:
             await _soltar_vaga(fid)
 
 
-async def _sintetizar_com_conexao(texto, voz, destino, ao_concluir, com_palavras, fid):
+async def _sintetizar_com_conexao(texto, voz, destino, ao_concluir, com_palavras, fid, prioridade=(0, 0)):
     espera = 3
     ultimo_erro = None
     for tentativa in range(8):
@@ -583,7 +618,7 @@ async def _sintetizar_com_conexao(texto, voz, destino, ao_concluir, com_palavras
                                        html.unescape(chunk.get("text", "")), chunk["type"]])
 
         # A conexão só fica ocupada durante o pedido: na espera entre tentativas, outro bloco a usa
-        await _conexoes.entrar()
+        await _conexoes.entrar(prioridade)
         inicio = asyncio.get_running_loop().time()
         ok = False
         try:
@@ -647,8 +682,9 @@ async def montar_capitulo(idx_f, titulo_fala, texto, voz, cache_dir, progresso, 
         return final, frases, palavras
 
     caminhos = await asyncio.gather(*[
-        sintetizar_bloco(p, voz, os.path.join(cache_dir, f"bloco_{_hash(voz, *extra, p)}.mp3"), lambda: progresso(1), com_palavras, fid)
-        for p in partes])
+        sintetizar_bloco(p, voz, os.path.join(cache_dir, f"bloco_{_hash(voz, *extra, p)}.mp3"), lambda: progresso(1), com_palavras, fid,
+                         (idx_f, n))
+        for n, p in enumerate(partes)])
 
     # Linha do tempo das frases e palavras: cada bloco começa onde o anterior terminou
     frases, palavras, inicio_bloco = [], [], 0.0
@@ -978,7 +1014,7 @@ async def process_file(file_info, config):
                 amostras = (amostras + [(agora - anterior) / max(0.001, t - t_ant)])[-4:]
                 anterior, t_ant = agora, t
                 emit({"type": "speed", "fileId": file_id, "bytesPerSec": round(sum(amostras) / len(amostras)),
-                      "connections": _conexoes.limite})
+                      "connections": _conexoes.limite, "bytes": agora})  # bytes: áudio baixado até agora
 
         await _mudar_narrando(file_id, True)
         medidor = asyncio.create_task(medir_velocidade())

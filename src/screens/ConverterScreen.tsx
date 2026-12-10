@@ -7,6 +7,7 @@ import { transicaoConteudo } from '../navigation/transitions';
 import { getGenericBookCover, getGenericCoverColor } from '../lib/covers';
 import { EbookCardItem } from '../components/cards/EbookCardItem';
 import { ConvertingEbookCardItem } from '../components/cards/ConvertingEbookCardItem';
+import { actionOf, ACCEPT_ATTR } from '../studio/studio';
 import { useApp } from '../app/AppContext';
 import { AmbientOrbs } from '../components/AmbientOrbs';
 
@@ -34,7 +35,7 @@ function roundedFadeMask(w: number, h: number): React.CSSProperties {
 }
 
 export function ConverterScreen() {
-  const { accentColor, resolvedTheme, t, showToast, playingSnippet, toggleSnippet, phase, setPhase, files, setFiles, fileInputRef, coverColorsMap, outputFolder, fileTypeOption, selectedVoice, setSelectedVoice, setShowCancelModal, cancelModalAnchor, setCancelModalAnchor, setEditingCoverFileId, coverFileInputRef, handleOpenMetadataModal, activeSettingSelector, setActiveSettingSelector, handleFileUpload, handleRetryFile, handleContinueWithoutTranslation, handleContinueWithoutText, handleRetryAllFailed, availableVoices } = useApp();
+  const { accentColor, resolvedTheme, t, showToast, playingSnippet, toggleSnippet, phase, setPhase, files, setFiles, fileInputRef, coverColorsMap, outputFolder, fileTypeOption, selectedVoice, setSelectedVoice, setShowCancelModal, cancelModalAnchor, setCancelModalAnchor, setEditingCoverFileId, coverFileInputRef, handleOpenMetadataModal, activeSettingSelector, setActiveSettingSelector, handleFileUpload, handleRetryFile, handleContinueWithoutTranslation, handleContinueWithoutText, handleRetryAllFailed, availableVoices, pauseStudio } = useApp();
   // Sem e-books: a área de arrastar ocupa todo o conteúdo, alinhando a base com a do menu lateral (16 px da borda)
   const showDropzone = phase === 0 || (phase === 1 && files.length === 0);
   const [dropHover, setDropHover] = useState(false);
@@ -82,7 +83,7 @@ export function ConverterScreen() {
             className="absolute -z-10 pointer-events-none"
             style={DROPZONE_BG_BOX}
           >
-            <AmbientOrbs className={`z-0 transition-opacity duration-500 ${dropHover ? 'opacity-100' : 'opacity-85'}`} style={dropFade} />
+            <AmbientOrbs palette="multi" className={`z-0 transition-opacity duration-500 ${dropHover ? 'opacity-100' : 'opacity-85'}`} style={dropFade} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -305,6 +306,9 @@ export function ConverterScreen() {
                             if (file.status === 'error') {
                               setFiles(prev => prev.filter(f => f.id !== file.id));
                               showToast(`"${file.title}" removido.`);
+                            } else if (actionOf(file) !== 'audiobook') {
+                              // Ações do BookStudio: pausa só este card (o que já foi feito fica guardado)
+                              pauseStudio(file.id);
                             } else {
                               setCancelModalAnchor(triggerEl);
                               setShowCancelModal(true);
@@ -349,9 +353,9 @@ export function ConverterScreen() {
 
                 <div className="flex items-center gap-2 shrink-0">
                   {file.generatedPaths && file.generatedPaths.length > 0 && (
-                    <button
+                    <button data-hover-grow
                       onClick={() => toggleSnippet(file.generatedPaths![0])}
-                      className="h-8 px-3.5 rounded-full bg-card/75 backdrop-blur-3xl text-xs font-semibold text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center gap-1.5 transition-all cursor-pointer"
+                      className="h-8 px-3.5 rounded-full bg-card/75 backdrop-blur-3xl shadow-sm text-xs font-semibold text-[var(--text-main)] hover:bg-[var(--hover-fill)] flex items-center gap-1.5 transition-all cursor-pointer"
                     >
                       {playingSnippet?.path === file.generatedPaths[0] ? (
                         <>
@@ -366,7 +370,7 @@ export function ConverterScreen() {
                       )}
                     </button>
                   )}
-                  <button
+                  <button data-hover-grow
                     onClick={() => {
                       const target = file.generatedPaths && file.generatedPaths.length > 0 ? file.generatedPaths[0] : outputFolder;
                       fetch('/api/open-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: target, isFile: true }) });
@@ -400,7 +404,7 @@ export function ConverterScreen() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".epub,.pdf,.mobi,.azw,.azw3,.prc,.txt"
+        accept={ACCEPT_ATTR}
         className="hidden"
         onChange={handleFileUpload}
       />

@@ -55,6 +55,7 @@ export const UniversalCard: React.FC<UniversalCardProps> = ({
       exit={{ opacity: 0, scale: 0.92 }}
       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
       className="group/card relative flex flex-col"
+      data-card-id={id}
     >
       <div 
         onClick={selectMode ? onToggleSelect : onClick}
@@ -63,7 +64,9 @@ export const UniversalCard: React.FC<UniversalCardProps> = ({
         <img
           src={effectiveCover}
           alt={title}
-          className="w-full h-full object-cover transition-transform duration-500 group-hover/card:scale-105"
+          // Capa que não carrega (link quebrado ou bloqueado): a capa genérica do livro no lugar
+          onError={(e) => { const el = e.currentTarget; if (!el.dataset.fallback) { el.dataset.fallback = '1'; el.src = getGenericBookCover(title, subtitle, undefined); } }}
+          className={`w-full h-full object-cover transition-transform duration-500 ${selectMode ? (selected ? 'scale-95 opacity-50' : 'scale-100 opacity-80') : 'group-hover/card:scale-105'}`}
         />
 
         {badgeText && (

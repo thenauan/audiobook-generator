@@ -10,6 +10,8 @@ import { ActiveSettingSelector, AppFile } from '../../app/types';
 import { getCoverAmbientStyle, getGenericBookCover, normalizeLanguageName } from '../../lib/covers';
 import { CoverAmbientBackground } from './CoverAmbientBackground';
 import { useApp } from '../../app/AppContext';
+import { StudioTags } from '../../studio/StudioTags';
+import { actionOf, studioEstimateRows, estimateTranslation } from '../../studio/studio';
 import { estimateConversion } from '../../app/estimates';
 import { voicesFor, narrationLang, effectiveVoice, languageCode } from '../../data/voices';
 import { LANGUAGES, languageByName, translationTargets, targetLanguageName, appLangCode } from '../../data/languages';
@@ -153,7 +155,18 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
   };
 
   // Estimativas do pop-up de informações: calculadas pelo tamanho do texto, formato e qualidade escolhidos
-  const { audioQuality, interfaceLang } = useApp();
+  const { audioQuality, interfaceLang, trEngine, trProvider, trModel, trTarget, defaultVoice } = useApp();
+  // Tradução: ao abrir as informações, calcula o tempo e o custo (lê o e-book e conta o que falta traduzir)
+  useEffect(() => {
+    if (!expectationsAnchor || actionOf(file) !== 'translate' || file.studio?.estimate) return;
+    const o = file.studio || {};
+    const engine = o.engine || trEngine;
+    let vivo = true;
+    estimateTranslation(file, { tipo: engine, provedor: o.provider || trProvider, modelo: o.model || trModel }, o.targetLang || trTarget)
+      .then(r => { if (vivo && r) onUpdateFile({ diskPath: r.diskPath, studio: { ...(file.studio || {}), estimate: r.estimate } }); })
+      .catch(() => undefined);
+    return () => { vivo = false; };
+  }, [expectationsAnchor]); // eslint-disable-line react-hooks/exhaustive-deps
   const estimate = estimateConversion(file.charCount || 0, effectiveFileType, audioQuality, Boolean(file.requiresTranslation));
   const carregando = file.metadataStatus === 'loading';
   const semDados = !file.charCount;
@@ -206,12 +219,14 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
                 </div>
 
                 <div className="space-y-0.5">
-                  {[
+                  {(actionOf(file) !== 'audiobook'
+                    ? studioEstimateRows(file, trEngine).map(([label, value]) => ({ icon: <Info size={14} />, label, value }))
+                    : [
                     { icon: <Clock size={14} />, label: 'Tempo estimado', value: estimatedProcTime },
                     { icon: <Headphones size={14} />, label: 'Duração do audiobook', value: estimatedAudioDuration },
                     { icon: <HardDrive size={14} />, label: 'Tamanho do arquivo', value: estimatedFileSize },
                     { icon: audioFormatIcon(effectiveFileType, 14), label: 'Formato do áudio', value: audioFormatInfo(effectiveFileType).label },
-                  ].map(row => (
+                  ]).map(row => (
                     <div key={row.label} className="w-full flex items-center justify-between gap-3 px-3 py-2 text-xs font-semibold rounded-2xl">
                       <span className="flex items-center gap-2.5 text-[var(--text-muted)] min-w-0">
                         <span className="shrink-0 flex text-[var(--text-muted)] [&_svg]:text-inherit">{row.icon}</span>
@@ -235,9 +250,14 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
           <img 
             src={coverUrl} 
             alt={file.title} 
-            className={`w-full h-full object-cover transition-transform duration-300 ${lendoDados ? "" : "group-hover/cover:scale-105"}`} 
+            className={`w-full h-full object-cover rounded-2xl transition-transform duration-300 ${lendoDados ? "" : "group-hover/cover:scale-105"}`} 
           />
-          <div className={`absolute inset-0 bg-black/60 opacity-0 group-hover/cover:opacity-100 transition-opacity ${lendoDados ? 'hidden' : 'flex'} flex-col items-center justify-center gap-1.5 p-1 text-center backdrop-blur-xs`}>
+          {/* Tipo do arquivo, como o selo "Ouvindo"/"Concluído" das capas do Audiobook Player */}
+          <div aria-label={file.kind === 'audio' ? 'Audiobook' : 'E-book'} className="absolute top-2.5 left-2.5 z-10 h-6 px-2.5 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center gap-1 shadow-lg text-white pointer-events-none text-[10px] font-bold">
+            {file.kind === 'audio' ? <Headphones size={11} className="shrink-0" /> : <BookOpen size={11} className="shrink-0" />}
+            <span>{file.kind === 'audio' ? 'Audiobook' : 'E-book'}</span>
+          </div>
+          <div className={`absolute inset-0 rounded-2xl bg-black/60 opacity-0 group-hover/cover:opacity-100 transition-opacity ${lendoDados ? 'hidden' : 'flex'} flex-col items-center justify-center gap-1.5 p-1 text-center backdrop-blur-xs`}>
             <button
               type="button"
               onClick={onEditCover}
@@ -288,7 +308,9 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
                 type="button"
                 disabled={lendoDados}
                 onClick={onOpenMetadataModal}
-                className="w-8 h-8 rounded-full flex items-center justify-center bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)] transition-[background-color,border-color,box-shadow] cursor-pointer shadow-sm [&_svg]:text-inherit disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card/75"
+                animate={actionOf(file) === 'metadata' && !lendoDados ? { scale: [1, 1.18, 1] } : { scale: 1 }}
+                transition={actionOf(file) === 'metadata' ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                className={`w-8 h-8 rounded-full flex items-center justify-center ${actionOf(file) === 'metadata' ? 'bg-winblue/20 text-winblue hover:bg-winblue/30' : 'bg-card/75 text-[var(--text-main)] hover:bg-[var(--hover-fill)]'} transition-[background-color,border-color,box-shadow] cursor-pointer shadow-sm [&_svg]:text-inherit disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card/75`}
                 title="Editar todos os metadados"
                 aria-label="Editar todos os metadados"
               >
@@ -383,7 +405,7 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
           {/* Outros */}
           <div className="w-full min-w-0">
             <div className="flex items-center justify-between mb-0.5 px-1">
-              <span className="text-xs font-semibold text-[var(--text-muted)]">Outros</span>
+              <span className="text-xs font-semibold text-[var(--text-muted)] mb-0.5">O que fazer</span>
             </div>
             <div className="flex items-center w-full min-w-0 -mt-1.5">
               <div 
@@ -395,6 +417,9 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
                 className="flex items-center gap-2 overflow-x-auto py-1.5 px-0.5 no-scrollbar w-full min-w-0 scroll-smooth cursor-grab active:cursor-grabbing select-none"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
+                {/* BookStudio: a primeira tag é o que fazer; as outras mudam com a ação */}
+                <StudioTags file={file} onUpdateFile={onUpdateFile} activeSettingSelector={activeSettingSelector} setActiveSettingSelector={setActiveSettingSelector} />
+                {actionOf(file) === 'audiobook' && (<>
                 {/* Tag Voz */}
                 <motion.button data-popup-trigger
                   type="button"
@@ -418,7 +443,7 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
                   title="Selecionar voz neural"
                 >
                   <Headphones size={12} className={`${getTagIconClass(isVoiceSelected)} shrink-0 transition-colors`} />
-                  <span className={getTagTextClass(isVoiceSelected)}>{currentVoiceObj ? `${currentVoiceObj.flag} Voz: ${currentVoiceObj.label.split(' - ')[1]?.split(' ')[0] || currentVoiceObj.label}` : 'Voz Neural'}</span>
+                  <span className={getTagTextClass(isVoiceSelected && !(defaultVoice === 'ask' && !file.voice))}>{defaultVoice === 'ask' && !file.voice ? 'Escolher voz' : currentVoiceObj ? `${currentVoiceObj.flag} Voz: ${currentVoiceObj.label.split(' - ')[1]?.split(' ')[0] || currentVoiceObj.label}` : 'Voz Neural'}</span>
                 </motion.button>
 
                 {/* Tag Divisão de Arquivo (ao lado da voz) */}
@@ -444,7 +469,7 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
                   title="Escolher o formato do arquivo"
                 >
                   <span className={`${getTagIconClass(isFileTypeSelected)} shrink-0 transition-colors flex`}>{audioFormatIcon(effectiveFileType, 12)}</span>
-                  <span className={getTagTextClass(isFileTypeSelected)}>{audioFormatInfo(effectiveFileType).short}</span>
+                  <span className={getTagTextClass(isFileTypeSelected && !(fileTypeOption === 'ask' && !file.fileType))}>{fileTypeOption === 'ask' && !file.fileType ? 'Escolher formato' : audioFormatInfo(effectiveFileType).short}</span>
                 </motion.button>
 
                 {/* Tag Gênero */}
@@ -680,6 +705,7 @@ export const EbookCardItem: React.FC<EbookCardItemProps> = ({
                   <Calendar size={12} className={`${getTagIconClass(isYearSelected)} shrink-0 transition-colors`} />
                   <span className={getTagTextClass(isYearSelected)}>{isYearSelected ? `Ano: ${file.year}` : '+ Ano'}</span>
                 </motion.button>
+                </>)}
               </div>
             </div>
           </div>
